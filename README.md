@@ -1,0 +1,44 @@
+# FitProf
+
+FitProf is an offline-first routine planner and exercise coach designed for iPad landscape use, with responsive portrait layouts.
+
+## Local development
+
+```sh
+npm install
+npm run dev
+```
+
+Vite serves the app over HTTPS on port `5183` and listens on the local network. Allow Node/Vite through Windows Firewall on private networks if another device cannot connect. FitProf uses a locally trusted mkcert certificate when `certs/fitprof-cert.pem` and `certs/fitprof-key.pem` exist. The certificate and private key are ignored by Git and must never be committed.
+
+One-time HTTPS setup (PowerShell):
+
+```powershell
+mkcert -install
+New-Item -ItemType Directory -Force certs
+mkcert -cert-file certs/fitprof-cert.pem -key-file certs/fitprof-key.pem localhost 127.0.0.1 ::1 <computer-name> <lan-ip>
+```
+
+Replace `<computer-name>` and `<lan-ip>` with the names shown by `hostname` and `ipconfig`. If `mkcert` is installed through Chocolatey but is not on PATH, use `C:\ProgramData\chocolatey\bin\mkcert.exe`. `mkcert -install` adds its local CA to the Windows user trust store; the iPad also needs the CA installed and enabled in **Settings → General → VPN & Device Management** and **Settings → General → About → Certificate Trust Settings**. If the certificate files are absent, Vite falls back to the basic-SSL development certificate.
+
+These certificates are for local development only. A deployed copy needs a certificate issued by a trusted certificate authority and normal HTTPS hosting; never distribute or reuse the development private key. Test the installed app once while online so its offline cache is populated, then relaunch it without network access to verify the device-specific PWA setup.
+
+## Checks
+
+```sh
+npm test
+npm run build
+npm run preview
+```
+
+Open `https://localhost:5183/db-harness.html` while the development server is running to execute the real-browser IndexedDB checks. A successful run reports schema, CRUD, cascade, rollback, and migration checks and deletes its temporary databases. The production preview server uses `https://localhost:5184`.
+
+The app stores all routines, exercises, settings, and the active session in IndexedDB. Export data regularly from Settings if it is important to you.
+
+## Paste exercises from Google Sheets
+
+Open **Settings → Import data → Paste spreadsheet**. In Google Sheets, copy a range containing a header row followed by one exercise per row, then paste it into FitProf and select **Review pasted rows**. Required columns are `type`, `name`, `active time`, `rest time`, and `cues`. Header aliases such as `exercise name`, `work`, `rest seconds`, and `instructions` are also accepted.
+
+Active and rest times may be whole seconds, `M:SS`, or `H:MM:SS`. Exercise and block types are not fixed: FitProf builds the type list from existing exercises and blocks, and an imported custom type is available immediately afterward. Common forms such as `warmup`, `cooldown`, and `seated` are normalized automatically. Blocks accept exercises of every type; their type is used to show exact matches first in the exercise picker. FitProf validates every row and previews name conflicts before importing. Invalid rows prevent the entire import; existing-name conflicts can be skipped or overwritten while preserving the local exercise ID used by routines.
+
+When creating or editing an exercise or block, use its type selector to choose any current type or select **Create new type…** and enter a new one. A custom type remains in the shared list while at least one exercise or block uses it.

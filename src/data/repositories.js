@@ -1,0 +1,216 @@
+import { createId, cleanName, normalizeName } from '../domain/names.js';
+import { DEFAULT_SETTINGS } from '../domain/constants.js';
+import { flattenRoutine, routineDuration } from '../domain/duration.js';
+import { ordered } from '../domain/ordering.js';
+import { createRoutineCopyRecords } from '../domain/routine-copy.js';
+import {
+  prepareExercise,
+  prepareRoutine,
+  validateBlock,
+  validateOccurrence,
+  normalizeStoredSettings,
+  validateSettings,
+  ValidationError
+} from '../domain/validation.js';
+import { collectTypes, normalizeType } from '../domain/types.js';
+
+function duplicateMessage(error, label) {
+  if (error?.name === 'ConstraintError') throw new ValidationError(`${label} name is already in use.`, { name: 'Choose a unique name.' });
+  throw error;
+}
+
+async function rewritePositions(table, parentKey, parentId, items) {
+  const sorted = ordered(items);
+  await table.bulkPut(sorted.map((item, index) => ({ ...item, position: -(index + 1) })));
+  await table.bulkPut(sorted.map((item, index) => ({ ...item, [parentKey]: parentId, position: index })));
+}
+
+export function createRepositories(database) {
+  const exercises = {
+    async list() {
+      const [records, occurrences] = await Promise.all([
+        database.exercises.orderBy('normalizedName').toArray(),
+        database.occurrences.toArray()
+      ]);
+      const counts = occurrences.reduce((map, item) => map.set(item.exerciseId, (map.get(item.exerciseId) ?? 0) + 1), new Map());
+      return records.map((record) => ({ ...record, usageCount: counts.get(record.id) ?? 0 }));
+    },
+    get(id) { return database.exercises.get(id); },
+    async save(input) {
+      const record = prepareExercise(input, input.id ?? createId());
+      try { await database.exercises.put(record); } catch (error) { duplicateMessage(error, 'Exercise'); }
+      return record;
+    },
+    async references(id) {
+      const occurrences = await database.occurrences.where('exerciseId').equals(id).toArray();
+      const blocks = await database.blocks.bulkGet([...new Set(occurrences.map((item) => item.blockId))]);
+      const routines = await database.routines.bulkGet([...new Set(blocks.filter(Boolean).map((block) => block.routineId))]);
+      return routines.filter(Boolean).sort((a, b) => a.normalizedName.localeCompare(b.normalizedName));
+    },
+    async remove(id) {
+      const references = await this.references(id);
+      if (references.length) {
+        throw new ValidationError('Exercise is used by one or more routines.', {
+          references: `Remove it from: ${references.map((routine) => routine.name).join(', ')}.`
+        });
+      }
+      await database.exercises.delete(id);
+    }
+  };
+
+  const routines = {
+    async list() {
+      const records = await database.routines.orderBy('normalizedName').toArray();
+      return Promise.all(records.map(async (routine) => {
+        const graph = await this.graph(routine.id);
+        return { ...routine, blockCount: graph.blocks.length, exerciseCount: graph.items.length, durationSeconds: routineDuration(graph.items) };
+      }));
+    },
+    get(id) { return database.routines.get(id); },
+    async save(input) {
+      const record = prepareRoutine(input, input.id ?? createId());
+      try { await database.routines.put(record); } catch (error) { duplicateMessage(error, 'Routine'); }
+      return record;
+    },
+    async graph(id) {
+      const routine = await database.routines.get(id);
+      if (!routine) return null;
+      const blocks = ordered(await database.blocks.where('routineId').equals(id).toArray());
+      const blockIds = blocks.map((block) => block.id);
+      const occurrences = blockIds.length
+        ? ordered((await Promise.all(blockIds.map((blockId) => database.occurrences.where('blockId').equals(blockId).toArray()))).flat())
+        : [];
+      const exerciseRecords = await database.exercises.bulkGet([...new Set(occurrences.map((item) => item.exerciseId))]);
+      const exerciseList = exerciseRecords.filter(Boolean);
+      return { routine, blocks, occurrences, exercises: exerciseList, items: flattenRoutine(routine, blocks, occurrences, exerciseList) };
+    },
+    async copy(id, name) {
+      try {
+        return await database.transaction('rw', database.routines, database.blocks, database.occurrences, async () => {
+          const routine = await database.routines.get(id);
+          if (!routine) throw new ValidationError('Routine no longer exists.', { form: 'The source routine could not be found.' });
+          const blocks = ordered(await database.blocks.where('routineId').equals(id).toArray());
+          const occurrences = blocks.length
+            ? ordered((await Promise.all(blocks.map((block) => database.occurrences.where('blockId').equals(block.id).toArray()))).flat())
+            : [];
+          const copy = createRoutineCopyRecords({ routine, blocks, occurrences }, name);
+          await database.routines.add(copy.routine);
+          if (copy.blocks.length) await database.blocks.bulkAdd(copy.blocks);
+          if (copy.occurrences.length) await database.occurrences.bulkAdd(copy.occurrences);
+          return copy.routine;
+        });
+      } catch (error) { duplicateMessage(error, 'Routine'); }
+    },
+    async remove(id) {
+      await database.transaction('rw', database.routines, database.blocks, database.occurrences, async () => {
+        const blocks = await database.blocks.where('routineId').equals(id).toArray();
+        for (const block of blocks) await database.occurrences.where('blockId').equals(block.id).delete();
+        await database.blocks.where('routineId').equals(id).delete();
+        await database.routines.delete(id);
+      });
+    },
+    async addBlock(routineId, input) {
+      const errors = validateBlock(input);
+      if (Object.keys(errors).length) throw new ValidationError('Block is invalid.', errors);
+      const position = await database.blocks.where('routineId').equals(routineId).count();
+      const name = cleanName(input.name);
+      const block = { id: createId(), routineId, name, normalizedName: normalizeName(name), type: normalizeType(input.type), position };
+      try { await database.blocks.add(block); } catch (error) { duplicateMessage(error, 'Block'); }
+      return block;
+    },
+    async updateBlock(input) {
+      const errors = validateBlock(input);
+      if (Object.keys(errors).length) throw new ValidationError('Block is invalid.', errors);
+      const name = cleanName(input.name);
+      const block = { ...input, name, normalizedName: normalizeName(name), type: normalizeType(input.type) };
+      try { await database.blocks.put(block); } catch (error) { duplicateMessage(error, 'Block'); }
+      return block;
+    },
+    async removeBlock(blockId) {
+      const block = await database.blocks.get(blockId);
+      if (!block) return;
+      await database.transaction('rw', database.blocks, database.occurrences, async () => {
+        await database.occurrences.where('blockId').equals(blockId).delete();
+        await database.blocks.delete(blockId);
+        const remaining = await database.blocks.where('routineId').equals(block.routineId).toArray();
+        await rewritePositions(database.blocks, 'routineId', block.routineId, remaining);
+      });
+    },
+    async reorderBlocks(routineId, blockIds) {
+      await database.transaction('rw', database.blocks, async () => {
+        const records = await database.blocks.bulkGet(blockIds);
+        await rewritePositions(database.blocks, 'routineId', routineId, records.filter(Boolean).map((item, position) => ({ ...item, position })));
+      });
+    },
+    async addOccurrence(blockId, exerciseId, extraCues = '') {
+      const block = await database.blocks.get(blockId);
+      const exercise = await database.exercises.get(exerciseId);
+      const errors = validateOccurrence({ blockId, exerciseId, extraCues });
+      if (!block) errors.blockId = 'Block does not exist.';
+      if (!exercise) errors.exerciseId = 'Exercise does not exist.';
+      if (Object.keys(errors).length) throw new ValidationError('Exercise occurrence is invalid.', errors);
+      const position = await database.occurrences.where('blockId').equals(blockId).count();
+      const occurrence = { id: createId(), blockId, exerciseId, extraCues: String(extraCues), position };
+      await database.occurrences.add(occurrence);
+      return occurrence;
+    },
+    async updateOccurrence(input) {
+      const block = await database.blocks.get(input.blockId);
+      const exercise = await database.exercises.get(input.exerciseId);
+      const errors = validateOccurrence(input);
+      if (!block) errors.blockId = 'Block does not exist.';
+      if (!exercise) errors.exerciseId = 'Exercise does not exist.';
+      if (Object.keys(errors).length) throw new ValidationError('Exercise occurrence is invalid.', errors);
+      const occurrence = { ...input, extraCues: String(input.extraCues ?? '') };
+      await database.occurrences.put(occurrence);
+      return occurrence;
+    },
+    async removeOccurrence(id) {
+      const occurrence = await database.occurrences.get(id);
+      if (!occurrence) return;
+      await database.transaction('rw', database.occurrences, async () => {
+        await database.occurrences.delete(id);
+        const remaining = await database.occurrences.where('blockId').equals(occurrence.blockId).toArray();
+        await rewritePositions(database.occurrences, 'blockId', occurrence.blockId, remaining);
+      });
+    },
+    async reorderOccurrences(blockId, occurrenceIds) {
+      await database.transaction('rw', database.occurrences, async () => {
+        const records = await database.occurrences.bulkGet(occurrenceIds);
+        await rewritePositions(database.occurrences, 'blockId', blockId, records.filter(Boolean).map((item, position) => ({ ...item, position })));
+      });
+    }
+  };
+
+  const settings = {
+    async get() {
+      const stored = await database.settings.get('preferences');
+      return normalizeStoredSettings({ ...DEFAULT_SETTINGS, ...(stored ?? {}) });
+    },
+    async save(input) {
+      const next = { key: 'preferences', uiSize: input.uiSize, theme: input.theme, font: input.font };
+      const errors = validateSettings(next);
+      if (Object.keys(errors).length) throw new ValidationError('Settings are invalid.', errors);
+      await database.settings.put(next);
+      return next;
+    }
+  };
+
+  const sessions = {
+    get() { return database.sessions.get('active'); },
+    save(session) { return database.sessions.put({ ...session, key: 'active' }); },
+    clear() { return database.sessions.delete('active'); }
+  };
+
+  const types = {
+    async list() {
+      const [exerciseTypes, blockTypes] = await Promise.all([
+        database.exercises.toArray(),
+        database.blocks.toArray()
+      ]);
+      return collectTypes(exerciseTypes, blockTypes);
+    }
+  };
+
+  return { exercises, routines, settings, sessions, types, database };
+}
