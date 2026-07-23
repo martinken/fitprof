@@ -1,5 +1,5 @@
 <script>
-  import { getContext, onDestroy, onMount } from 'svelte';
+  import { getContext, onDestroy, onMount, tick } from 'svelte';
   import { APP_CONTEXT } from '../app/context.js';
   import AppShell from '../components/AppShell.svelte';
   import ExercisePicker from '../components/ExercisePicker.svelte';
@@ -38,6 +38,7 @@
   let lastOccurrenceSnapshot = '';
   let occurrenceAutosaveStatus = '';
   let typeOptions = [];
+  let noteTextarea;
 
   onMount(load);
   async function load(preserveSelection = true) {
@@ -78,7 +79,9 @@
     const draft = { ...occurrenceDraft };
     occurrenceAutosaveTimer = setTimeout(async () => {
       try {
-        const saved = await repositories.routines.updateOccurrence(draft);
+        const saved = draft.kind === 'note'
+          ? await repositories.routines.updateNote(draft)
+          : await repositories.routines.updateOccurrence(draft);
         const index = graph.occurrences.findIndex((item) => item.id === saved.id);
         if (index >= 0) graph.occurrences[index] = saved;
         lastOccurrenceSnapshot = snapshot;
@@ -92,10 +95,17 @@
 
   $: selectedBlock = graph?.blocks.find((item) => item.id === selectedBlockId) ?? null;
   $: selectedOccurrence = graph?.occurrences.find((item) => item.id === selectedOccurrenceId) ?? null;
-  $: selectedExercise = graph?.exercises.find((item) => item.id === (occurrenceDraft?.exerciseId ?? selectedOccurrence?.exerciseId)) ?? null;
+  $: selectedExercise = selectedOccurrence?.kind === 'note' ? null : graph?.exercises.find((item) => item.id === (occurrenceDraft?.exerciseId ?? selectedOccurrence?.exerciseId)) ?? null;
   $: replacementExercises = library.filter((exercise) => exercise.id !== occurrenceDraft?.exerciseId);
-  $: usedExerciseIds = [...new Set((graph?.occurrences ?? []).map((occurrence) => occurrence.exerciseId))];
+  $: usedExerciseIds = [...new Set((graph?.occurrences ?? []).filter((occurrence) => occurrence.kind !== 'note').map((occurrence) => occurrence.exerciseId))];
   $: blockTypeHasUnsavedChanges = Boolean(selectedBlock && blockDraft && normalizeType(selectedBlock.type) !== normalizeType(blockDraft.type));
+  $: exerciseCount = graph?.items.filter((item) => item.kind !== 'note').length ?? 0;
+  $: noteCount = graph?.items.filter((item) => item.kind === 'note').length ?? 0;
+
+  function blockItems(blockId) { return ordered(graph?.occurrences.filter((item) => item.blockId === blockId) ?? []); }
+  function blockExerciseCount(blockId) { return graph?.items.filter((item) => item.blockId === blockId && item.kind !== 'note').length ?? 0; }
+  function blockNoteCount(blockId) { return graph?.items.filter((item) => item.blockId === blockId && item.kind === 'note').length ?? 0; }
+  function exercisePosition(items, index) { return items.slice(0, index + 1).filter((item) => item.kind !== 'note').length; }
 
   function selectBlock(id) { errors = {}; selectedBlockId = id; selectedOccurrenceId = null; syncBlockDraft(); syncOccurrenceDraft(); }
   function selectOccurrence(id) { errors = {}; selectedOccurrenceId = id; selectedBlockId = graph.occurrences.find((item) => item.id === id)?.blockId ?? selectedBlockId; syncBlockDraft(); syncOccurrenceDraft(); }
@@ -139,7 +149,7 @@
   }
 
   async function removeBlock() {
-    if (!confirm(`Delete “${selectedBlock.name}” and its exercises?`)) return;
+    if (!confirm(`Delete “${selectedBlock.name}” and all of its exercises and notes?`)) return;
     await repositories.routines.removeBlock(selectedBlock.id); selectedBlockId = null; selectedOccurrenceId = null; await load(false); stores.notify('Block deleted.');
   }
 
@@ -166,8 +176,25 @@
     catch (error) { stores.notify(Object.values(error.errors ?? {})[0] ?? error.message, 'error'); }
   }
 
+  async function addNote() {
+    if (!selectedBlock) return;
+    try {
+      const note = await repositories.routines.addNote(selectedBlock.id);
+      selectedOccurrenceId = note.id;
+      await load();
+      await tick();
+      noteTextarea?.focus();
+      stores.notify('Note added to block.');
+    } catch (error) { stores.notify(Object.values(error.errors ?? {})[0] ?? error.message, 'error'); }
+  }
+
   async function saveOccurrence() {
-    try { await repositories.routines.updateOccurrence(occurrenceDraft); lastOccurrenceSnapshot = JSON.stringify(occurrenceDraft); occurrenceAutosaveStatus = 'Changes saved'; await load(); stores.notify('Exercise details saved.'); }
+    try {
+      if (occurrenceDraft.kind === 'note') await repositories.routines.updateNote(occurrenceDraft);
+      else await repositories.routines.updateOccurrence(occurrenceDraft);
+      lastOccurrenceSnapshot = JSON.stringify(occurrenceDraft); occurrenceAutosaveStatus = 'Changes saved'; await load();
+      stores.notify(occurrenceDraft.kind === 'note' ? 'Note saved.' : 'Exercise details saved.');
+    }
     catch (error) { errors = error.errors ?? { form: error.message }; }
   }
 
@@ -200,13 +227,19 @@
   }
 
   async function removeOccurrence() {
-    await repositories.routines.removeOccurrence(selectedOccurrenceId); selectedOccurrenceId = null; await load(); stores.notify('Exercise removed from block.');
+    if (selectedOccurrence?.kind === 'note' && occurrenceDraft?.text && !confirm('Delete this note?')) return;
+    const wasNote = selectedOccurrence?.kind === 'note';
+    occurrenceAutosaveReady = false;
+    clearTimeout(occurrenceAutosaveTimer);
+    await repositories.routines.removeOccurrence(selectedOccurrenceId); selectedOccurrenceId = null; await load(); stores.notify(wasNote ? 'Note removed from block.' : 'Exercise removed from block.');
   }
 
   async function moveOccurrence(id, direction) {
-    const items = ordered(graph.occurrences.filter((item) => item.blockId === selectedBlockId));
+    const blockId = graph.occurrences.find((item) => item.id === id)?.blockId;
+    if (!blockId) return;
+    const items = ordered(graph.occurrences.filter((item) => item.blockId === blockId));
     const next = moveById(items, id, direction);
-    await repositories.routines.reorderOccurrences(selectedBlockId, next.map((item) => item.id)); await load();
+    await repositories.routines.reorderOccurrences(blockId, next.map((item) => item.id)); await load();
   }
 
   async function start(startIndex = 0, running = true) {
@@ -223,7 +256,7 @@
   }
 </script>
 
-<AppShell title={graph?.routine.name ?? 'Routine'} subtitle={graph ? `${ROUTINE_TYPE_LABELS[graph.routine.routineType]} · ${graph.items.length} exercises` : ''}>
+<AppShell title={graph?.routine.name ?? 'Routine'} subtitle={graph ? `${ROUTINE_TYPE_LABELS[graph.routine.routineType]} · ${exerciseCount} exercises${noteCount ? ` · ${noteCount} notes` : ''}` : ''}>
   {#if status === 'loading'}<section class="panel state">Loading routine…</section>
   {:else if status === 'not-found'}<section class="panel state"><h1>Routine not found</h1><button on:click={() => router.navigate('/routines')}>Back to routines</button></section>
   {:else if status === 'error'}<section class="panel state"><h1>Unable to load routine</h1><button on:click={() => load(false)}>Try again</button></section>
@@ -233,7 +266,7 @@
         <button class="ghost" on:click={() => router.navigate('/routines')}>← Routines</button>
         <div class="identity">
           <input class="name-input" aria-label="Routine name" bind:value={graph.routine.name} maxlength="100" />
-          <div class="meta"><select aria-label="Routine type" bind:value={graph.routine.routineType}>{#each ROUTINE_TYPES as option}<option value={option}>{ROUTINE_TYPE_LABELS[option]}</option>{/each}</select><span>{graph.blocks.length} blocks</span><span>{graph.items.length} exercises</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
+          <div class="meta"><select aria-label="Routine type" bind:value={graph.routine.routineType}>{#each ROUTINE_TYPES as option}<option value={option}>{ROUTINE_TYPE_LABELS[option]}</option>{/each}</select><span>{graph.blocks.length} blocks</span><span>{exerciseCount} exercises{noteCount ? ` · ${noteCount} notes` : ''}</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
         </div>
         <div class="routine-actions"><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
       </header>
@@ -247,20 +280,26 @@
               <section class:selected={selectedBlockId === block.id} class="block-section">
                 <div class="block-row" role="button" tabindex="0" on:click={() => selectBlock(block.id)} on:keydown={(event) => event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ') && selectBlock(block.id)}>
                   <span class="index">{String(blockIndex + 1).padStart(2, '0')}</span>
-                  <span><strong>{block.name}</strong><small>{formatTypeLabel(block.type)} · {graph.items.filter((item) => item.blockId === block.id).length} exercises · {formatDuration(blockDuration(graph.items, block.id))}</small></span>
+                  <span><strong>{block.name}</strong><small>{formatTypeLabel(block.type)} · {blockExerciseCount(block.id)} exercises{blockNoteCount(block.id) ? ` · ${blockNoteCount(block.id)} notes` : ''} · {formatDuration(blockDuration(graph.items, block.id))}</small></span>
                   <span class="reorder"><button class="icon ghost" disabled={blockIndex === 0} aria-label={`Move ${block.name} up`} on:click|stopPropagation={() => moveBlock(block.id, -1)}>↑</button><button class="icon ghost" disabled={blockIndex === graph.blocks.length - 1} aria-label={`Move ${block.name} down`} on:click|stopPropagation={() => moveBlock(block.id, 1)}>↓</button></span>
                 </div>
                 <div class="occurrences">
-                  {#each ordered(graph.occurrences.filter((item) => item.blockId === block.id)) as occurrence, index (occurrence.id)}
+                  {#each blockItems(block.id) as occurrence, index (occurrence.id)}
                     {@const exercise = graph.exercises.find((item) => item.id === occurrence.exerciseId)}
-                    <div class:selected-exercise={selectedOccurrenceId === occurrence.id} class="occurrence-row" role="button" tabindex="0" on:click={() => selectOccurrence(occurrence.id)} on:keydown={(event) => event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ') && selectOccurrence(occurrence.id)}>
-                      <span class="drag-number">{index + 1}</span><span><strong>{exercise?.name ?? 'Missing exercise'}</strong><small>{formatDuration(exercise?.activeSeconds)} active · {formatDuration(exercise?.restSeconds)} rest{occurrence.extraCues ? ' · Extra cue' : ''}</small></span>
-                      <span class="reorder"><button class="icon ghost" disabled={index === 0} aria-label={`Move ${exercise?.name} up`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, -1)}>↑</button><button class="icon ghost" disabled={index === graph.occurrences.filter((item) => item.blockId === block.id).length - 1} aria-label={`Move ${exercise?.name} down`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, 1)}>↓</button></span>
+                    <div class:selected-exercise={selectedOccurrenceId === occurrence.id} class:note-row={occurrence.kind === 'note'} class="occurrence-row" role="button" tabindex="0" on:click={() => selectOccurrence(occurrence.id)} on:keydown={(event) => event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ') && selectOccurrence(occurrence.id)}>
+                      <span class="drag-number">{occurrence.kind === 'note' ? 'N' : exercisePosition(blockItems(block.id), index)}</span>
+                      {#if occurrence.kind === 'note'}
+                        <span><strong>{occurrence.text || 'Empty note'}</strong><small>Note · Pauses playback</small></span>
+                      {:else}
+                        <span><strong>{exercise?.name ?? 'Missing exercise'}</strong><small>{formatDuration(exercise?.activeSeconds)} active · {formatDuration(exercise?.restSeconds)} rest{occurrence.extraCues ? ' · Extra cue' : ''}</small></span>
+                      {/if}
+                      <span class="reorder"><button class="icon ghost" disabled={index === 0} aria-label={`Move ${occurrence.kind === 'note' ? 'note' : exercise?.name} up`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, -1)}>↑</button><button class="icon ghost" disabled={index === blockItems(block.id).length - 1} aria-label={`Move ${occurrence.kind === 'note' ? 'note' : exercise?.name} down`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, 1)}>↓</button></span>
                     </div>
                   {/each}
                   {#if selectedBlockId === block.id}
                     <div class="quick-add">
                       <button on:click={showAddExercise} disabled={!library.length || blockTypeHasUnsavedChanges}>+ Add exercise</button>
+                      <button on:click={addNote}>+ Add note</button>
                       <span>{library.length ? `${formatTypeLabel(block.type)} matches are shown first` : 'Create an exercise in the library first'}</span>
                       {#if blockTypeHasUnsavedChanges}<span class="quick-add-warning">Save the block type before adding an exercise.</span>{/if}
                     </div>
@@ -273,7 +312,15 @@
         </div>
 
         <aside class="inspector">
-          {#if selectedOccurrence && occurrenceDraft && selectedExercise}
+          {#if selectedOccurrence && occurrenceDraft && selectedOccurrence.kind === 'note'}
+            <div class="inspector-head"><div><p class="eyebrow">Block note</p><h2>{selectedBlock?.name}</h2></div><button class="danger ghost" on:click={removeOccurrence}>Delete</button></div>
+            <div class="inspector-body note-inspector">
+              <p class="hint">This note appears in the routine at this position and pauses playback until you continue.</p>
+              <label>Note text<textarea bind:this={noteTextarea} bind:value={occurrenceDraft.text} maxlength="4000" placeholder="Add an equipment, event, or class reminder."></textarea><span class="autosave" role="status">{occurrenceAutosaveStatus}</span></label>
+              {#if errors.text || errors.form}<p class="form-error">{errors.text ?? errors.form}</p>{/if}
+            </div>
+            <div class="inspector-actions"><button class="primary" on:click={saveOccurrence}>Save note</button></div>
+          {:else if selectedOccurrence && occurrenceDraft && selectedExercise}
             <div class="inspector-head"><div><p class="eyebrow">{formatTypeLabel(selectedExercise.type)}</p><h2>{selectedExercise.name}</h2></div><button class="danger ghost" on:click={removeOccurrence}>Remove</button></div>
             <div class="inspector-body">
               <div class="timing-grid"><div><span>Active</span><strong>{formatDuration(selectedExercise.activeSeconds)}</strong></div><div><span>Rest</span><strong>{formatDuration(selectedExercise.restSeconds)}</strong></div></div>
@@ -287,12 +334,12 @@
             <div class="inspector-body"><label>Block name<input bind:value={blockDraft.name} maxlength="100" /></label><TypePicker bind:value={blockDraft.type} options={typeOptions} label="Block type" error={errors.type} /><p class="hint">Block type controls picker priority only. Exercises of every type can be added.</p>{#if errors.name || errors.form}<p class="form-error">{errors.name ?? errors.form}</p>{/if}</div>
             <div class="inspector-actions"><button class="primary" on:click={updateBlock}>Save block</button></div>
           {:else}
-            <div class="empty"><h2>Select a block or exercise</h2><p>Its editable details and coaching cue will appear here.</p></div>
+            <div class="empty"><h2>Select a block, exercise, or note</h2><p>Its editable details will appear here.</p></div>
           {/if}
         </aside>
       </div>
 
-      <footer class="editor-footer"><button class="ghost" on:click={showAddBlock}>+ Add block</button><span class="save-error">{errors.name ?? errors.form ?? ''}</span><button on:click={saveRoutine} disabled={saving}>{saving ? 'Saving…' : 'Save routine'}</button><button class="primary" on:click={() => start()} disabled={!graph.items.length}>Start routine</button></footer>
+      <footer class="editor-footer"><button class="ghost" on:click={showAddBlock}>+ Add block</button><span class="save-error">{errors.name ?? errors.form ?? ''}</span><button on:click={saveRoutine} disabled={saving}>{saving ? 'Saving…' : 'Save routine'}</button><button class="primary" on:click={() => start()} disabled={!exerciseCount}>Start routine</button></footer>
     </section>
   {/if}
 </AppShell>
@@ -340,6 +387,9 @@
   .occurrences { padding: .35rem; }
   .occurrence-row { grid-template-columns: 32px minmax(0, 1fr) auto; min-height: 58px; background: transparent; padding: .35rem .45rem; }
   .occurrence-row.selected-exercise { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
+  .occurrence-row.note-row { background: color-mix(in srgb, var(--extra-cue) 5%, transparent); }
+  .occurrence-row.note-row .drag-number { border-color: color-mix(in srgb, var(--extra-cue) 55%, var(--line)); color: var(--extra-cue); font-weight: 900; }
+  .occurrence-row.note-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--extra-cue); }
   .drag-number { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-size: .75rem; }
   .quick-add { display: flex; align-items: center; gap: .7rem; padding: .55rem; border-top: 1px dashed var(--line); }
   .quick-add > span { color: var(--muted); font-size: .78rem; }
@@ -356,6 +406,7 @@
   .cue { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1rem 0; }
   .cue p { margin: .6rem 0 0; color: var(--text); font-size: 1.05rem; line-height: 1.55; }
   .hint { color: var(--muted); line-height: 1.5; }
+  .note-inspector textarea { min-height: 240px; color: var(--extra-cue); font-family: ui-serif, Georgia, serif; font-size: 1.05rem; line-height: 1.55; }
   .autosave { justify-self: end; color: var(--muted); font-size: .75rem; }
   .inspector-actions { display: flex; justify-content: flex-end; gap: .6rem; border-top: 1px solid var(--line); padding: .8rem 1.2rem; }
   .editor-footer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .7rem; border-top: 1px solid var(--line); padding: .8rem 1.2rem; }

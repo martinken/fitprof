@@ -16,9 +16,14 @@ try {
   const exercise = await repos.exercises.save({ name: 'Harness squat', activeSeconds: 30, restSeconds: 10, cues: 'Knees track over toes.', type: 'Partner Work' });
   const routine = await repos.routines.save({ name: 'Harness routine', routineType: 'strength' });
   const block = await repos.routines.addBlock(routine.id, { name: 'Main', type: 'partner work' });
-  await repos.routines.addOccurrence(block.id, exercise.id, 'Slow down.');
+  const occurrence = await repos.routines.addOccurrence(block.id, exercise.id, 'Slow down.');
+  const note = await repos.routines.addNote(block.id, 'Bring bands.');
+  await repos.routines.updateNote({ ...note, text: 'Bring bands and weights.' });
+  await repos.routines.reorderOccurrences(block.id, [note.id, occurrence.id]);
   const graph = await repos.routines.graph(routine.id);
-  assert(graph.items.length === 1, 'Graph should contain the occurrence.');
+  assert(graph.items.length === 2 && graph.items[0].kind === 'note', 'Graph should contain the mixed ordered items.');
+  assert(graph.items[0].noteText === 'Bring bands and weights.', 'Note edits should be persisted.');
+  assert((await repos.exercises.list())[0].usageCount === 1, 'Notes should not affect exercise usage counts.');
   assert((await repos.types.list()).includes('partner work'), 'Custom exercise and block types should appear in the dynamic catalog.');
   let blocked = false;
   try { await repos.exercises.remove(exercise.id); } catch { blocked = true; }
@@ -41,16 +46,20 @@ try {
 
   const migrationName = `${name}-migration`;
   const legacy = new Dexie(migrationName);
-  legacy.version(1).stores({ exercises: '&id,name' });
-  await legacy.exercises.add({ id: 'legacy', name: '  Legacy   Move ', activeSeconds: 20, restSeconds: 5, cues: '', type: 'standing' });
-  legacy.close();
-  const upgraded = new Dexie(migrationName);
-  upgraded.version(1).stores({ exercises: '&id,name' });
-  upgraded.version(2).stores({ exercises: '&id,&normalizedName,type' }).upgrade(async (transaction) => {
-    await transaction.table('exercises').toCollection().modify((item) => { item.name = item.name.trim().replace(/\s+/g, ' '); item.normalizedName = item.name.toLocaleLowerCase('en-US'); });
+  legacy.version(1).stores({
+    exercises: '&id,&normalizedName,type',
+    routines: '&id,&normalizedName,routineType',
+    blocks: '&id,routineId,&[routineId+normalizedName],&[routineId+position]',
+    occurrences: '&id,blockId,exerciseId,&[blockId+position]',
+    settings: '&key',
+    sessions: '&key'
   });
-  const migrated = await upgraded.exercises.get('legacy');
-  assert(migrated.normalizedName === 'legacy move', 'Sample migration should derive normalized names.');
+  await legacy.occurrences.add({ id: 'legacy-occurrence', blockId: 'legacy-block', exerciseId: 'legacy-exercise', extraCues: '', position: 0 });
+  legacy.close();
+  const upgraded = new FitProfDatabase(migrationName);
+  await upgraded.open();
+  const migrated = await upgraded.occurrences.get('legacy-occurrence');
+  assert(migrated.kind === 'exercise', 'Version 2 migration should classify legacy occurrences as exercises.');
   upgraded.close();
   await Dexie.delete(migrationName);
 

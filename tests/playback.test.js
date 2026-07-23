@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catchUpSession, createSession, navigateSession, pauseSession, remainingSeconds, resumeSession, routineElapsedSeconds, routineProgress, routineTotalSeconds } from '../src/domain/playback.js';
+import { catchUpSession, continueNoteSession, createSession, navigateSession, pauseSession, remainingSeconds, resumeSession, routineElapsedSeconds, routineProgress, routineTotalSeconds } from '../src/domain/playback.js';
 
 const routine = { id: 'r', name: 'Test', routineType: 'strength' };
 
@@ -59,4 +59,45 @@ test('whole-routine progress is time-based and omits the final rest', () => {
   assert.equal(routineTotalSeconds(session), 40);
   assert.equal(routineElapsedSeconds(session, 6000), 5);
   assert.equal(routineProgress(session, 6000), 0.125);
+});
+
+test('automatic playback stops at a note without carrying background time past it', () => {
+  const items = [
+    { kind: 'exercise', activeSeconds: 2, restSeconds: 1 },
+    { kind: 'note', noteText: 'Change bands' },
+    { kind: 'exercise', activeSeconds: 5, restSeconds: 0 }
+  ];
+  const caught = catchUpSession(createSession({ routine, items, now: 0 }), 10000);
+  assert.equal(caught.overallIndex, 1);
+  assert.equal(caught.phase, 'note');
+  assert.equal(caught.running, false);
+  assert.equal(caught.phaseElapsedMs, 0);
+  assert.equal(routineElapsedSeconds(caught, 10000), 3);
+  const continued = continueNoteSession(caught, 11000);
+  assert.equal(continued.overallIndex, 2);
+  assert.equal(continued.phase, 'active');
+  assert.equal(continued.running, true);
+  assert.equal(continued.phaseStartedAt, 11000);
+});
+
+test('first, consecutive, and final notes require individual acknowledgement', () => {
+  const items = [
+    { kind: 'note', noteText: 'Equipment' },
+    { kind: 'note', noteText: 'Theme' },
+    { kind: 'exercise', activeSeconds: 1, restSeconds: 30 },
+    { kind: 'note', noteText: 'Clean up' }
+  ];
+  const started = createSession({ routine, items, now: 0 });
+  assert.equal(started.phase, 'note');
+  assert.equal(started.running, false);
+  const secondNote = continueNoteSession(started, 100);
+  assert.equal(secondNote.phase, 'note');
+  assert.equal(secondNote.overallIndex, 1);
+  const exercise = continueNoteSession(secondNote, 200);
+  assert.equal(exercise.running, true);
+  const finalNote = catchUpSession(exercise, 1200);
+  assert.equal(finalNote.phase, 'note');
+  assert.equal(finalNote.overallIndex, 3);
+  assert.equal(routineTotalSeconds(finalNote), 1);
+  assert.equal(continueNoteSession(finalNote, 1300).phase, 'complete');
 });

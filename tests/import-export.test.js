@@ -61,3 +61,19 @@ test('backups accept exercise and block type mismatches', () => {
   assert.equal(validated.exercises[0].type, 'back');
   assert.equal(validated.blocks[0].type, 'standing');
 });
+
+test('version 2 backups round-trip notes and version 1 backups upgrade exercises', () => {
+  const withNote = createBackup({
+    ...source,
+    occurrences: [
+      { ...source.occurrences[0], kind: 'exercise' },
+      { id: 'n1', blockId: 'b1', kind: 'note', text: 'Bring bands', position: 1 }
+    ]
+  });
+  const validated = validateBackup(withNote);
+  assert.deepEqual(validated.occurrences[1], { id: 'n1', blockId: 'b1', kind: 'note', text: 'Bring bands', position: 1 });
+
+  const legacy = { ...createBackup(source), schemaVersion: 1 };
+  legacy.occurrences = source.occurrences;
+  assert.equal(validateBackup(legacy).occurrences[0].kind, 'exercise');
+});

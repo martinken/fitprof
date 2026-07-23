@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanName, normalizeName } from '../src/domain/names.js';
-import { normalizeStoredSettings, prepareExercise, validateBlock, validateExercise, validateRoutine, validateSettings } from '../src/domain/validation.js';
+import { normalizeStoredSettings, prepareExercise, validateBlock, validateExercise, validateNote, validateRoutine, validateSettings } from '../src/domain/validation.js';
 import { collectTypes, formatBlockTypeTransition, formatTypeLabel, groupExercisesForBlock, normalizeType, typesMatch } from '../src/domain/types.js';
 
 test('names are trimmed, whitespace-collapsed, and normalized with en-US casing', () => {
@@ -69,4 +69,9 @@ test('expanded offline font choices are valid settings', () => {
   for (const font of ['humanist-sans', 'geometric-sans', 'book-serif', 'slab-serif', 'monospace']) {
     assert.deepEqual(validateSettings({ uiSize: 'medium', theme: 'granite', font }), {});
   }
+});
+
+test('notes allow empty text while editing and enforce the cue-sized limit', () => {
+  assert.deepEqual(validateNote({ blockId: 'block', text: '' }), {});
+  assert.deepEqual(Object.keys(validateNote({ blockId: '', text: 'x'.repeat(4001) })).sort(), ['blockId', 'text']);
 });

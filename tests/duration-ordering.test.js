@@ -34,3 +34,14 @@ test('repeated exercises remain distinct occurrences in duration calculations', 
   const repeated = [{ blockId: 'a', exerciseId: 'same', activeSeconds: 10, restSeconds: 2 }, { blockId: 'a', exerciseId: 'same', activeSeconds: 10, restSeconds: 2 }];
   assert.equal(routineDuration(repeated), 22);
 });
+
+test('notes have no duration and do not make a preceding rest final', () => {
+  const mixed = [
+    { kind: 'exercise', blockId: 'a', activeSeconds: 10, restSeconds: 5 },
+    { kind: 'note', blockId: 'a', noteText: 'Change equipment' },
+    { kind: 'exercise', blockId: 'a', activeSeconds: 20, restSeconds: 99 },
+    { kind: 'note', blockId: 'a', noteText: 'Clean up' }
+  ];
+  assert.equal(routineDuration(mixed), 35);
+  assert.equal(blockDuration(mixed, 'a'), 35);
+});

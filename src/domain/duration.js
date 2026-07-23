@@ -20,9 +20,23 @@ export function flattenRoutine(routine, blocks = [], occurrences = [], exercises
   const items = [];
   for (const block of ordered(blocks.filter((candidate) => candidate.routineId === routine.id))) {
     for (const occurrence of ordered(occurrenceGroups.get(block.id) ?? [])) {
+      if (occurrence.kind === 'note') {
+        items.push({
+          kind: 'note',
+          itemId: occurrence.id,
+          occurrenceId: occurrence.id,
+          blockId: block.id,
+          blockName: block.name,
+          blockType: block.type,
+          noteText: occurrence.text ?? ''
+        });
+        continue;
+      }
       const exercise = exerciseMap.get(occurrence.exerciseId);
       if (!exercise) continue;
       items.push({
+        kind: 'exercise',
+        itemId: occurrence.id,
         occurrenceId: occurrence.id,
         blockId: block.id,
         blockName: block.name,
@@ -42,8 +56,8 @@ export function flattenRoutine(routine, blocks = [], occurrences = [], exercises
 
 export function itemDuration(items, index) {
   const item = items[index];
-  if (!item) return 0;
-  const hasLaterExercise = index < items.length - 1;
+  if (!item || item.kind === 'note') return 0;
+  const hasLaterExercise = items.slice(index + 1).some((candidate) => candidate.kind !== 'note');
   return item.activeSeconds + (hasLaterExercise ? item.restSeconds : 0);
 }
 

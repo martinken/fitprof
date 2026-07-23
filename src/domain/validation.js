@@ -85,6 +85,13 @@ export function validateOccurrence(input = {}) {
   return errors;
 }
 
+export function validateNote(input = {}) {
+  const errors = {};
+  if (!input.blockId) errors.blockId = 'Block is required.';
+  if (String(input.text ?? '').length > MAX_CUES) errors.text = `Notes must be ${MAX_CUES} characters or fewer.`;
+  return errors;
+}
+
 export function validateSettings(input = {}) {
   const errors = {};
   if (!UI_SIZES.includes(input.uiSize)) errors.uiSize = 'Choose a valid interface size.';

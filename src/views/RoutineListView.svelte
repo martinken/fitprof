@@ -105,7 +105,7 @@
           {#each filtered as routine (routine.id)}
             <button class:selected={selectedId === routine.id} class="routine-card" on:click={() => select(routine.id)}>
               <span class="orb" aria-hidden="true">{routine.name.slice(0, 1)}</span>
-              <span><strong>{routine.name}</strong><small>{ROUTINE_TYPE_LABELS[routine.routineType]} · {routine.blockCount} blocks · {routine.exerciseCount} exercises</small></span>
+              <span><strong>{routine.name}</strong><small>{ROUTINE_TYPE_LABELS[routine.routineType]} · {routine.blockCount} blocks · {routine.exerciseCount} exercises{routine.noteCount ? ` · ${routine.noteCount} notes` : ''}</small></span>
               <span class="duration">{formatDuration(routine.durationSeconds)}</span>
             </button>
           {/each}
@@ -117,7 +117,7 @@
       {#if selectedGraph}
         <header class="preview-head">
           <div><p class="eyebrow">{ROUTINE_TYPE_LABELS[selectedGraph.routine.routineType]} routine</p><h2>{selectedGraph.routine.name}</h2></div>
-          <div class="summary"><strong>{formatDuration(routineDuration(selectedGraph.items))}</strong><span>{selectedGraph.items.length} exercises</span></div>
+          <div class="summary"><strong>{formatDuration(routineDuration(selectedGraph.items))}</strong><span>{selectedGraph.items.filter((item) => item.kind !== 'note').length} exercises{selectedGraph.items.some((item) => item.kind === 'note') ? ` · ${selectedGraph.items.filter((item) => item.kind === 'note').length} notes` : ''}</span></div>
         </header>
         <div class="preview-body">
           {#if selectedGraph.blocks.length === 0}
@@ -128,14 +128,14 @@
                 <header><span class="block-number">{String(blockIndex + 1).padStart(2, '0')}</span><div><strong>{block.name}</strong><small>{formatTypeLabel(block.type)}</small></div></header>
                 <div class="exercise-pills">
                   {#each selectedGraph.items.filter((item) => item.blockId === block.id) as item, index}
-                    <span><b>{index + 1}</b>{item.exerciseName}</span>
+                    <span class:note-pill={item.kind === 'note'}><b>{item.kind === 'note' ? 'N' : index + 1}</b>{item.kind === 'note' ? (item.noteText || 'Empty note') : item.exerciseName}</span>
                   {:else}<em>No exercises</em>{/each}
                 </div>
               </section>
             {/each}
           {/if}
         </div>
-        <footer class="preview-actions"><button on:click={() => router.navigate(`/routines/${encodeURIComponent(selectedId)}`)}>Open routine</button><button class="primary" disabled={!selectedGraph.items.length} on:click={start}>Start routine</button></footer>
+        <footer class="preview-actions"><button on:click={() => router.navigate(`/routines/${encodeURIComponent(selectedId)}`)}>Open routine</button><button class="primary" disabled={!selectedGraph.items.some((item) => item.kind !== 'note')} on:click={start}>Start routine</button></footer>
       {:else if status === 'ready'}
         <div class="welcome"><div class="large-orb">F</div><h2>Shape a routine around your coaching</h2><p>Create a routine, arrange its blocks, then guide it from the playback view.</p><button class="primary" on:click={showCreate}>Create routine</button></div>
       {/if}
@@ -185,6 +185,8 @@
   .exercise-pills { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
   .exercise-pills span { display: flex; align-items: center; gap: .45rem; border: 1px solid var(--line); border-radius: 999px; background: var(--raised); padding: .45rem .7rem; }
   .exercise-pills b { color: var(--accent); font-size: .72rem; }
+  .exercise-pills .note-pill { border-color: color-mix(in srgb, var(--extra-cue) 45%, var(--line)); color: var(--extra-cue); }
+  .exercise-pills .note-pill b { color: var(--extra-cue); }
   .exercise-pills em { color: var(--muted); }
   .preview-actions { display: flex; justify-content: flex-end; gap: .7rem; border-top: 1px solid var(--line); padding: 1rem 1.4rem; }
   .state, .welcome, .empty-preview { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: .7rem; padding: 1.5rem; color: var(--muted); text-align: center; }

@@ -4,12 +4,14 @@ import {
   prepareExercise,
   prepareRoutine,
   validateBlock,
+  validateNote,
   validateOccurrence,
   ValidationError
 } from './validation.js';
 import { normalizeType } from './types.js';
 
-export const EXPORT_SCHEMA_VERSION = 1;
+export const EXPORT_SCHEMA_VERSION = 2;
+const SUPPORTED_SCHEMA_VERSIONS = [1, EXPORT_SCHEMA_VERSION];
 
 function requireArray(value, name) {
   if (!Array.isArray(value)) throw new ValidationError('Backup is invalid.', { import: `“${name}” must be an array.` });
@@ -48,7 +50,7 @@ function assertContiguous(items, parentKey, label) {
 
 export function validateBackup(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ValidationError('Backup is invalid.', { import: 'The file must contain a JSON object.' });
-  if (input.schemaVersion !== EXPORT_SCHEMA_VERSION) throw new ValidationError('Backup is not supported.', { import: `Expected schema version ${EXPORT_SCHEMA_VERSION}.` });
+  if (!SUPPORTED_SCHEMA_VERSIONS.includes(input.schemaVersion)) throw new ValidationError('Backup is not supported.', { import: `Expected schema version 1 or ${EXPORT_SCHEMA_VERSION}.` });
 
   const rawExercises = requireArray(input.exercises, 'exercises');
   const rawRoutines = requireArray(input.routines, 'routines');
@@ -69,11 +71,19 @@ export function validateBackup(input) {
   const occurrences = rawOccurrences.map((item, index) => {
     const id = requireId(item?.id, `Occurrence ${index + 1}`);
     const blockId = requireId(item?.blockId, `Occurrence ${index + 1} block`);
+    const kind = input.schemaVersion === 1 ? 'exercise' : item?.kind;
+    if (kind === 'note') {
+      const errors = validateNote({ ...item, blockId });
+      if (!validPosition(item?.position)) errors.position = 'Position must be a non-negative whole number.';
+      if (Object.keys(errors).length) throw new ValidationError(`Note ${index + 1} is invalid.`, errors);
+      return { id, blockId, kind: 'note', text: String(item.text ?? ''), position: item.position };
+    }
+    if (kind !== 'exercise') throw new ValidationError(`Occurrence ${index + 1} is invalid.`, { kind: 'Kind must be exercise or note.' });
     const exerciseId = requireId(item?.exerciseId, `Occurrence ${index + 1} exercise`);
     const errors = validateOccurrence({ ...item, blockId, exerciseId });
     if (!validPosition(item?.position)) errors.position = 'Position must be a non-negative whole number.';
     if (Object.keys(errors).length) throw new ValidationError(`Occurrence ${index + 1} is invalid.`, errors);
-    return { id, blockId, exerciseId, extraCues: String(item.extraCues ?? ''), position: item.position };
+    return { id, blockId, kind: 'exercise', exerciseId, extraCues: String(item.extraCues ?? ''), position: item.position };
   });
 
   assertUnique(exercises.map((item) => item.id), 'Exercise ids');
@@ -84,9 +94,9 @@ export function validateBackup(input) {
   assertUnique(blocks.map((item) => `${item.routineId}\0${item.normalizedName}`), 'Block names within each routine');
   assertUnique(blocks.map((item) => `${item.routineId}\0${item.position}`), 'Block positions within each routine');
   assertUnique(occurrences.map((item) => item.id), 'Occurrence ids');
-  assertUnique(occurrences.map((item) => `${item.blockId}\0${item.position}`), 'Exercise positions within each block');
+  assertUnique(occurrences.map((item) => `${item.blockId}\0${item.position}`), 'Item positions within each block');
   assertContiguous(blocks, 'routineId', 'Blocks');
-  assertContiguous(occurrences, 'blockId', 'Exercises within blocks');
+  assertContiguous(occurrences, 'blockId', 'Items within blocks');
 
   const routineIds = new Set(routines.map((item) => item.id));
   const blockMap = new Map(blocks.map((item) => [item.id, item]));
@@ -94,8 +104,8 @@ export function validateBackup(input) {
   for (const block of blocks) if (!routineIds.has(block.routineId)) throw new ValidationError('Backup is invalid.', { import: `Block “${block.name}” references a missing routine.` });
   for (const occurrence of occurrences) {
     const block = blockMap.get(occurrence.blockId);
-    const exercise = exerciseMap.get(occurrence.exerciseId);
-    if (!block || !exercise) throw new ValidationError('Backup is invalid.', { import: 'An occurrence references a missing block or exercise.' });
+    const exercise = occurrence.kind === 'exercise' ? exerciseMap.get(occurrence.exerciseId) : true;
+    if (!block || !exercise) throw new ValidationError('Backup is invalid.', { import: 'An item references a missing block or exercise.' });
   }
 
   return { schemaVersion: EXPORT_SCHEMA_VERSION, exportedAt: typeof input.exportedAt === 'string' ? input.exportedAt : null, exercises, routines, blocks, occurrences };
@@ -108,7 +118,11 @@ export function createBackup({ exercises, routines, blocks, occurrences }, expor
     exercises: [...exercises].sort((a, b) => a.normalizedName.localeCompare(b.normalizedName)),
     routines: [...routines].sort((a, b) => a.normalizedName.localeCompare(b.normalizedName)),
     blocks: ordered(blocks),
-    occurrences: [...occurrences].sort((a, b) => a.blockId.localeCompare(b.blockId) || a.position - b.position)
+    occurrences: [...occurrences]
+      .map((item) => item.kind === 'note'
+        ? { id: item.id, blockId: item.blockId, kind: 'note', text: String(item.text ?? ''), position: item.position }
+        : { id: item.id, blockId: item.blockId, kind: 'exercise', exerciseId: item.exerciseId, extraCues: String(item.extraCues ?? ''), position: item.position })
+      .sort((a, b) => a.blockId.localeCompare(b.blockId) || a.position - b.position)
   };
 }
 

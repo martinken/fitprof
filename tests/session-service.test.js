@@ -21,3 +21,16 @@ test('routine start creates an isolated snapshot', async () => {
   assert.equal(session.items[0].exerciseName, 'Squat');
   assert.equal(session.running, false);
 });
+
+test('notes do not satisfy the exercise requirement for a block', async () => {
+  const routine = { id: 'r', name: 'Routine', routineType: 'strength' };
+  const graph = {
+    routine,
+    blocks: [{ id: 'a', name: 'Notes only' }, { id: 'b', name: 'Main' }],
+    items: [
+      { kind: 'note', blockId: 'a', noteText: 'Bring bands' },
+      { kind: 'exercise', blockId: 'b', activeSeconds: 10, restSeconds: 0 }
+    ]
+  };
+  await assert.rejects(buildRoutineSession(repositoriesWith(graph), 'r'), /Notes only/);
+});
