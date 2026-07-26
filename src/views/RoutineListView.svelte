@@ -155,7 +155,7 @@
 
 <style>
   .routine-view { height: 100%; display: grid; grid-template-columns: minmax(330px, 40%) minmax(0, 60%); overflow: hidden; }
-  .routine-list { min-width: 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); border-right: 1px solid var(--line); }
+  .routine-list { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); border-right: 1px solid var(--line); }
   .list-head, .preview-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.4rem; border-bottom: 1px solid var(--line); }
   h1, h2, h3, p { margin-bottom: 0; }
   .resume-card { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .55rem; margin: .8rem .8rem 0; border: 1px solid var(--accent); border-radius: 15px; background: var(--selected); padding: .6rem; }
@@ -198,8 +198,9 @@
   @media (max-width: 700px), (orientation: portrait) {
     .routine-view { height: auto; min-height: calc(100dvh - 160px); grid-template-columns: 1fr; overflow: visible; }
     .routine-list { min-height: 60dvh; border-right: 0; border-bottom: 1px solid var(--line); }
-    .cards, .preview-body { overflow: visible; }
-    .preview { min-height: 55dvh; }
+    .cards { overflow: visible; }
+    .preview { height: calc(100dvh - 160px); min-height: 55dvh; }
+    .preview-body { overflow-y: auto; }
     .block-preview { grid-template-columns: 1fr; }
   }
 </style>
