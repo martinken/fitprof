@@ -153,12 +153,14 @@ export function createRepositories(database) {
     async addOccurrence(blockId, exerciseId, extraCues = '') {
       const block = await database.blocks.get(blockId);
       const exercise = await database.exercises.get(exerciseId);
-      const errors = validateOccurrence({ blockId, exerciseId, extraCues });
+      const activeSeconds = exercise?.activeSeconds;
+      const restSeconds = exercise?.restSeconds;
+      const errors = validateOccurrence({ blockId, exerciseId, activeSeconds, restSeconds, extraCues });
       if (!block) errors.blockId = 'Block does not exist.';
       if (!exercise) errors.exerciseId = 'Exercise does not exist.';
       if (Object.keys(errors).length) throw new ValidationError('Exercise occurrence is invalid.', errors);
       const position = await database.occurrences.where('blockId').equals(blockId).count();
-      const occurrence = { id: createId(), blockId, kind: 'exercise', exerciseId, extraCues: String(extraCues), position };
+      const occurrence = { id: createId(), blockId, kind: 'exercise', exerciseId, activeSeconds, restSeconds, extraCues: String(extraCues), position };
       await database.occurrences.add(occurrence);
       return occurrence;
     },
@@ -169,7 +171,13 @@ export function createRepositories(database) {
       if (!block) errors.blockId = 'Block does not exist.';
       if (!exercise) errors.exerciseId = 'Exercise does not exist.';
       if (Object.keys(errors).length) throw new ValidationError('Exercise occurrence is invalid.', errors);
-      const occurrence = { ...input, kind: 'exercise', extraCues: String(input.extraCues ?? '') };
+      const occurrence = {
+        ...input,
+        kind: 'exercise',
+        activeSeconds: Number(input.activeSeconds),
+        restSeconds: Number(input.restSeconds),
+        extraCues: String(input.extraCues ?? '')
+      };
       await database.occurrences.put(occurrence);
       return occurrence;
     },

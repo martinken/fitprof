@@ -3,6 +3,7 @@
   import { APP_CONTEXT } from '../app/context.js';
   import AppShell from '../components/AppShell.svelte';
   import ExercisePicker from '../components/ExercisePicker.svelte';
+  import PrintRoutineDialog from '../components/PrintRoutineDialog.svelte';
   import TypePicker from '../components/TypePicker.svelte';
   import { ROUTINE_TYPES, ROUTINE_TYPE_LABELS } from '../domain/constants.js';
   import { blockDuration, formatDuration, routineDuration } from '../domain/duration.js';
@@ -39,6 +40,7 @@
   let occurrenceAutosaveStatus = '';
   let typeOptions = [];
   let noteTextarea;
+  let printDialogOpen = false;
 
   onMount(load);
   async function load(preserveSelection = true) {
@@ -54,11 +56,21 @@
     } catch (error) { stores.notify(error.message, 'error'); status = 'error'; }
   }
 
+  function occurrenceWithTiming(occurrence) {
+    if (!occurrence || occurrence.kind === 'note') return occurrence;
+    const exercise = graph?.exercises.find((item) => item.id === occurrence.exerciseId);
+    return {
+      ...occurrence,
+      activeSeconds: occurrence.activeSeconds ?? exercise?.activeSeconds,
+      restSeconds: occurrence.restSeconds ?? exercise?.restSeconds
+    };
+  }
+
   function syncOccurrenceDraft() {
     clearTimeout(occurrenceAutosaveTimer);
     occurrenceAutosaveReady = false;
     const occurrence = graph?.occurrences.find((item) => item.id === selectedOccurrenceId);
-    occurrenceDraft = occurrence ? { ...occurrence } : null;
+    occurrenceDraft = occurrence ? occurrenceWithTiming(occurrence) : null;
     lastOccurrenceSnapshot = occurrenceDraft ? JSON.stringify(occurrenceDraft) : '';
     occurrenceAutosaveStatus = '';
     setTimeout(() => { occurrenceAutosaveReady = Boolean(occurrenceDraft); }, 0);
@@ -84,6 +96,12 @@
           : await repositories.routines.updateOccurrence(draft);
         const index = graph.occurrences.findIndex((item) => item.id === saved.id);
         if (index >= 0) graph.occurrences[index] = saved;
+        if (saved.kind !== 'note') {
+          graph.items = graph.items.map((item) => item.occurrenceId === saved.id
+            ? { ...item, activeSeconds: saved.activeSeconds, restSeconds: saved.restSeconds, extraCues: saved.extraCues }
+            : item);
+          graph = { ...graph, occurrences: [...graph.occurrences], items: [...graph.items] };
+        }
         lastOccurrenceSnapshot = snapshot;
         occurrenceAutosaveStatus = 'Changes saved';
       } catch (error) {
@@ -268,7 +286,7 @@
           <input class="name-input" aria-label="Routine name" bind:value={graph.routine.name} maxlength="100" />
           <div class="meta"><select aria-label="Routine type" bind:value={graph.routine.routineType}>{#each ROUTINE_TYPES as option}<option value={option}>{ROUTINE_TYPE_LABELS[option]}</option>{/each}</select><span>{graph.blocks.length} blocks</span><span>{exerciseCount} exercises{noteCount ? ` · ${noteCount} notes` : ''}</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
         </div>
-        <div class="routine-actions"><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
+        <div class="routine-actions"><button class="ghost" on:click={() => (printDialogOpen = true)}>Export / Print</button><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
       </header>
 
       <div class="workspace">
@@ -291,7 +309,7 @@
                       {#if occurrence.kind === 'note'}
                         <span><strong>{occurrence.text || 'Empty note'}</strong><small>Note · Pauses playback</small></span>
                       {:else}
-                        <span><strong>{exercise?.name ?? 'Missing exercise'}</strong><small>{formatDuration(exercise?.activeSeconds)} active · {formatDuration(exercise?.restSeconds)} rest{occurrence.extraCues ? ' · Extra cue' : ''}</small></span>
+                        <span><strong>{exercise?.name ?? 'Missing exercise'}</strong><small>{formatDuration(occurrence.activeSeconds ?? exercise?.activeSeconds)} active · {formatDuration(occurrence.restSeconds ?? exercise?.restSeconds)} rest{occurrence.extraCues ? ' · Extra cue' : ''}</small></span>
                       {/if}
                       <span class="reorder"><button class="icon ghost" disabled={index === 0} aria-label={`Move ${occurrence.kind === 'note' ? 'note' : exercise?.name} up`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, -1)}>↑</button><button class="icon ghost" disabled={index === blockItems(block.id).length - 1} aria-label={`Move ${occurrence.kind === 'note' ? 'note' : exercise?.name} down`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, 1)}>↓</button></span>
                     </div>
@@ -323,7 +341,10 @@
           {:else if selectedOccurrence && occurrenceDraft && selectedExercise}
             <div class="inspector-head"><div><p class="eyebrow">{formatTypeLabel(selectedExercise.type)}</p><h2>{selectedExercise.name}</h2></div><button class="danger ghost" on:click={removeOccurrence}>Remove</button></div>
             <div class="inspector-body">
-              <div class="timing-grid"><div><span>Active</span><strong>{formatDuration(selectedExercise.activeSeconds)}</strong></div><div><span>Rest</span><strong>{formatDuration(selectedExercise.restSeconds)}</strong></div></div>
+              <div class="timing-grid">
+                <label><span>Active seconds</span><input type="number" min="0" max="3599" step="1" inputmode="numeric" bind:value={occurrenceDraft.activeSeconds} />{#if errors.activeSeconds}<small class="field-error">{errors.activeSeconds}</small>{/if}</label>
+                <label><span>Rest seconds</span><input type="number" min="0" max="3599" step="1" inputmode="numeric" bind:value={occurrenceDraft.restSeconds} />{#if errors.restSeconds}<small class="field-error">{errors.restSeconds}</small>{/if}</label>
+              </div>
               <section class="cue"><span>General cue</span><p>{selectedExercise.cues || 'No general coaching cue.'}</p></section>
               <label>Extra cue for this occurrence<textarea bind:value={occurrenceDraft.extraCues} maxlength="4000" placeholder="Add a block-specific adjustment or reminder."></textarea><span class="autosave" role="status">{occurrenceAutosaveStatus}</span></label>
               {#if errors.form}<p class="form-error">{errors.form}</p>{/if}
@@ -357,12 +378,14 @@
 <dialog bind:this={changeExerciseDialog} on:close={() => (changeExerciseError = '')} aria-labelledby="change-exercise-title">
   <form class="stack" on:submit|preventDefault={changeExercise}>
     <div class="spread"><div><p class="eyebrow">{selectedBlock?.name}</p><h2 id="change-exercise-title">Change exercise</h2></div><button type="button" class="icon ghost" aria-label="Close change exercise dialog" on:click={() => changeExerciseDialog.close()}>×</button></div>
-    <p class="hint">Replace {selectedExercise?.name} while keeping its position and block-specific cue.</p>
+    <p class="hint">Replace {selectedExercise?.name} while keeping its position, configured times, and block-specific cue.</p>
     <ExercisePicker exercises={replacementExercises} blockType={selectedBlock?.type ?? ''} {usedExerciseIds} bind:selectedId={replacementExerciseId} bind:query={replacementExerciseQuery} />
     {#if changeExerciseError}<p class="form-error">{changeExerciseError}</p>{/if}
     <div class="dialog-actions"><button type="button" class="ghost" on:click={() => changeExerciseDialog.close()}>Cancel</button><button class="primary" disabled={!replacementExerciseId || changingExercise}>{changingExercise ? 'Changing…' : 'Change exercise'}</button></div>
   </form>
 </dialog>
+
+<PrintRoutineDialog bind:open={printDialogOpen} {routineId} />
 
 <style>
   .routine-editor { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
@@ -400,9 +423,9 @@
   .inspector-head h2, .inspector-head p { margin: 0; }
   .inspector-body { min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 1.2rem; padding: 1.2rem; }
   .timing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
-  .timing-grid div { display: grid; gap: .2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); padding: .8rem; }
+  .timing-grid label { display: grid; gap: .35rem; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); padding: .8rem; }
   .timing-grid span, .cue span { color: var(--muted); font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; }
-  .timing-grid strong { font-size: 1.25rem; }
+  .timing-grid input { min-height: 46px; font-size: 1.15rem; font-weight: 850; font-variant-numeric: tabular-nums; }
   .cue { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1rem 0; }
   .cue p { margin: .6rem 0 0; color: var(--text); font-size: 1.05rem; line-height: 1.55; }
   .hint { color: var(--muted); line-height: 1.5; }

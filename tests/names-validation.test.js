@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanName, normalizeName } from '../src/domain/names.js';
-import { normalizeStoredSettings, prepareExercise, validateBlock, validateExercise, validateNote, validateRoutine, validateSettings } from '../src/domain/validation.js';
+import { normalizeStoredSettings, prepareExercise, validateBlock, validateExercise, validateNote, validateOccurrence, validateRoutine, validateSettings } from '../src/domain/validation.js';
 import { collectTypes, formatBlockTypeTransition, formatTypeLabel, groupExercisesForBlock, normalizeType, typesMatch } from '../src/domain/types.js';
 
 test('names are trimmed, whitespace-collapsed, and normalized with en-US casing', () => {
@@ -74,4 +74,12 @@ test('expanded offline font choices are valid settings', () => {
 test('notes allow empty text while editing and enforce the cue-sized limit', () => {
   assert.deepEqual(validateNote({ blockId: 'block', text: '' }), {});
   assert.deepEqual(Object.keys(validateNote({ blockId: '', text: 'x'.repeat(4001) })).sort(), ['blockId', 'text']);
+});
+
+test('exercise occurrences require editable active and rest durations', () => {
+  assert.deepEqual(validateOccurrence({ blockId: 'block', exerciseId: 'exercise', activeSeconds: 30, restSeconds: 10, extraCues: '' }), {});
+  assert.deepEqual(
+    Object.keys(validateOccurrence({ blockId: 'block', exerciseId: 'exercise', activeSeconds: -1, restSeconds: 2.5 })).sort(),
+    ['activeSeconds', 'restSeconds']
+  );
 });

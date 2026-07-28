@@ -13,6 +13,7 @@
   import ExerciseEditorView from './views/ExerciseEditorView.svelte';
   import RoutineListView from './views/RoutineListView.svelte';
   import RoutineEditorView from './views/RoutineEditorView.svelte';
+  import RoutinePrintView from './views/RoutinePrintView.svelte';
   import PlaybackView from './views/PlaybackView.svelte';
 
   const repositories = createRepositories(db);
@@ -72,6 +73,8 @@
       <RoutineListView />
     {:else if $router.name === 'routine-editor'}
       <RoutineEditorView routineId={$router.params.routineId} />
+    {:else if $router.name === 'routine-print'}
+      <RoutinePrintView routineId={$router.params.routineId} mode={$router.params.mode} />
     {:else if $router.name === 'exercise-list'}
       <ExerciseListView />
     {:else if $router.name === 'exercise-new'}

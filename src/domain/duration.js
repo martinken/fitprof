@@ -44,8 +44,8 @@ export function flattenRoutine(routine, blocks = [], occurrences = [], exercises
         exerciseId: exercise.id,
         exerciseName: exercise.name,
         exerciseType: exercise.type,
-        activeSeconds: exercise.activeSeconds,
-        restSeconds: exercise.restSeconds,
+        activeSeconds: occurrence.activeSeconds ?? exercise.activeSeconds,
+        restSeconds: occurrence.restSeconds ?? exercise.restSeconds,
         cues: exercise.cues,
         extraCues: occurrence.extraCues ?? ''
       });

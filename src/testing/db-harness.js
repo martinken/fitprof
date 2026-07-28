@@ -17,12 +17,15 @@ try {
   const routine = await repos.routines.save({ name: 'Harness routine', routineType: 'strength' });
   const block = await repos.routines.addBlock(routine.id, { name: 'Main', type: 'partner work' });
   const occurrence = await repos.routines.addOccurrence(block.id, exercise.id, 'Slow down.');
+  assert(occurrence.activeSeconds === 30 && occurrence.restSeconds === 10, 'New occurrences should inherit exercise timing.');
+  await repos.routines.updateOccurrence({ ...occurrence, activeSeconds: 45, restSeconds: 15 });
   const note = await repos.routines.addNote(block.id, 'Bring bands.');
   await repos.routines.updateNote({ ...note, text: 'Bring bands and weights.' });
   await repos.routines.reorderOccurrences(block.id, [note.id, occurrence.id]);
   const graph = await repos.routines.graph(routine.id);
   assert(graph.items.length === 2 && graph.items[0].kind === 'note', 'Graph should contain the mixed ordered items.');
   assert(graph.items[0].noteText === 'Bring bands and weights.', 'Note edits should be persisted.');
+  assert(graph.items[1].activeSeconds === 45 && graph.items[1].restSeconds === 15 && graph.items[1].extraCues === 'Slow down.', 'Occurrence timing and cues should survive reordering.');
   assert((await repos.exercises.list())[0].usageCount === 1, 'Notes should not affect exercise usage counts.');
   assert((await repos.types.list()).includes('partner work'), 'Custom exercise and block types should appear in the dynamic catalog.');
   let blocked = false;
@@ -54,12 +57,14 @@ try {
     settings: '&key',
     sessions: '&key'
   });
+  await legacy.exercises.add({ id: 'legacy-exercise', normalizedName: 'legacy exercise', name: 'Legacy exercise', type: 'standing', activeSeconds: 20, restSeconds: 5, cues: '' });
   await legacy.occurrences.add({ id: 'legacy-occurrence', blockId: 'legacy-block', exerciseId: 'legacy-exercise', extraCues: '', position: 0 });
   legacy.close();
   const upgraded = new FitProfDatabase(migrationName);
   await upgraded.open();
   const migrated = await upgraded.occurrences.get('legacy-occurrence');
   assert(migrated.kind === 'exercise', 'Version 2 migration should classify legacy occurrences as exercises.');
+  assert(migrated.activeSeconds === 20 && migrated.restSeconds === 5, 'Version 3 migration should initialize occurrence timing.');
   upgraded.close();
   await Dexie.delete(migrationName);
 

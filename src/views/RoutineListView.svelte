@@ -2,6 +2,7 @@
   import { getContext, onMount } from 'svelte';
   import { APP_CONTEXT } from '../app/context.js';
   import AppShell from '../components/AppShell.svelte';
+  import PrintRoutineDialog from '../components/PrintRoutineDialog.svelte';
   import { ROUTINE_TYPES, ROUTINE_TYPE_LABELS } from '../domain/constants.js';
   import { formatDuration, routineDuration } from '../domain/duration.js';
   import { buildRoutineSession, sessionIsActive } from '../services/session-service.js';
@@ -20,6 +21,7 @@
   let createDialog;
   let newRoutine = { name: '', routineType: 'strength' };
   let createError = '';
+  let printDialogOpen = false;
 
   onMount(load);
 
@@ -135,7 +137,7 @@
             {/each}
           {/if}
         </div>
-        <footer class="preview-actions"><button on:click={() => router.navigate(`/routines/${encodeURIComponent(selectedId)}`)}>Open routine</button><button class="primary" disabled={!selectedGraph.items.some((item) => item.kind !== 'note')} on:click={start}>Start routine</button></footer>
+        <footer class="preview-actions"><button on:click={() => (printDialogOpen = true)}>Export / Print</button><button on:click={() => router.navigate(`/routines/${encodeURIComponent(selectedId)}`)}>Open routine</button><button class="primary" disabled={!selectedGraph.items.some((item) => item.kind !== 'note')} on:click={start}>Start routine</button></footer>
       {:else if status === 'ready'}
         <div class="welcome"><div class="large-orb">F</div><h2>Shape a routine around your coaching</h2><p>Create a routine, arrange its blocks, then guide it from the playback view.</p><button class="primary" on:click={showCreate}>Create routine</button></div>
       {/if}
@@ -152,6 +154,8 @@
     <div class="dialog-actions"><button type="button" class="ghost" on:click={() => createDialog.close()}>Cancel</button><button class="primary" disabled={creating && !newRoutine.name.trim()}>Create routine</button></div>
   </form>
 </dialog>
+
+<PrintRoutineDialog bind:open={printDialogOpen} routineId={selectedId ?? ''} />
 
 <style>
   .routine-view { height: 100%; display: grid; grid-template-columns: minmax(330px, 40%) minmax(0, 60%); overflow: hidden; }

@@ -9,7 +9,7 @@ test('routine copies own their blocks and occurrences while sharing exercise ids
       { id: 'block-source', routineId: 'routine-source', name: 'Main', normalizedName: 'main', type: 'standing', position: 0 }
     ],
     occurrences: [
-      { id: 'occurrence-source', blockId: 'block-source', kind: 'exercise', exerciseId: 'exercise-shared', extraCues: 'Slowly', position: 0 },
+      { id: 'occurrence-source', blockId: 'block-source', kind: 'exercise', exerciseId: 'exercise-shared', activeSeconds: 45, restSeconds: 15, extraCues: 'Slowly', position: 0 },
       { id: 'note-source', blockId: 'block-source', kind: 'note', text: 'Bring bands', position: 1 }
     ]
   };
@@ -23,6 +23,8 @@ test('routine copies own their blocks and occurrences while sharing exercise ids
   assert.equal(copy.occurrences[0].id, 'new-3');
   assert.equal(copy.occurrences[0].blockId, copy.blocks[0].id);
   assert.equal(copy.occurrences[0].exerciseId, source.occurrences[0].exerciseId);
+  assert.equal(copy.occurrences[0].activeSeconds, 45);
+  assert.equal(copy.occurrences[0].restSeconds, 15);
   assert.equal(copy.occurrences[1].id, 'new-4');
   assert.equal(copy.occurrences[1].text, 'Bring bands');
   assert.notStrictEqual(copy.blocks[0], source.blocks[0]);

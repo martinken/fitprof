@@ -2,6 +2,7 @@ import { readable } from 'svelte/store';
 
 const patterns = [
   { name: 'routine-list', pattern: /^\/routines\/?$/ },
+  { name: 'routine-print', pattern: /^\/routines\/([^/]+)\/print\/(summary|detailed)\/?$/, keys: ['routineId', 'mode'] },
   { name: 'routine-editor', pattern: /^\/routines\/([^/]+)\/?$/, keys: ['routineId'] },
   { name: 'exercise-list', pattern: /^\/exercises\/?$/ },
   { name: 'exercise-new', pattern: /^\/exercises\/new\/?$/ },

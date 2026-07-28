@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blockDuration, formatDuration, routineDuration } from '../src/domain/duration.js';
+import { blockDuration, flattenRoutine, formatDuration, routineDuration } from '../src/domain/duration.js';
 import { moveById, ordered, withSequentialPositions } from '../src/domain/ordering.js';
 
 const items = [
@@ -44,4 +44,31 @@ test('notes have no duration and do not make a preceding rest final', () => {
   ];
   assert.equal(routineDuration(mixed), 35);
   assert.equal(blockDuration(mixed, 'a'), 35);
+});
+
+test('routine occurrences override exercise defaults and keep timing and cues when reordered', () => {
+  const routine = { id: 'routine' };
+  const blocks = [{ id: 'block', routineId: 'routine', position: 0, name: 'Main', type: 'standing' }];
+  const exercises = [
+    { id: 'first', name: 'Squat', type: 'standing', activeSeconds: 30, restSeconds: 10, cues: 'Stay tall' },
+    { id: 'second', name: 'Reach', type: 'standing', activeSeconds: 20, restSeconds: 5, cues: 'Reach up' }
+  ];
+  const occurrences = [
+    { id: 'one', blockId: 'block', exerciseId: 'first', activeSeconds: 45, restSeconds: 15, extraCues: 'Slow tempo', position: 0 },
+    { id: 'two', blockId: 'block', exerciseId: 'second', activeSeconds: 25, restSeconds: 0, extraCues: 'Use support', position: 1 }
+  ];
+
+  const reordered = moveById(occurrences, 'two', -1);
+  assert.deepEqual(
+    reordered.map(({ id, activeSeconds, restSeconds, extraCues }) => ({ id, activeSeconds, restSeconds, extraCues })),
+    [
+      { id: 'two', activeSeconds: 25, restSeconds: 0, extraCues: 'Use support' },
+      { id: 'one', activeSeconds: 45, restSeconds: 15, extraCues: 'Slow tempo' }
+    ]
+  );
+  const flattened = flattenRoutine(routine, blocks, reordered, exercises);
+  assert.deepEqual(flattened.map(({ activeSeconds, restSeconds }) => ({ activeSeconds, restSeconds })), [
+    { activeSeconds: 25, restSeconds: 0 },
+    { activeSeconds: 45, restSeconds: 15 }
+  ]);
 });

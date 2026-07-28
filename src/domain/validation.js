@@ -81,6 +81,8 @@ export function validateOccurrence(input = {}) {
   const errors = {};
   if (!input.blockId) errors.blockId = 'Block is required.';
   if (!input.exerciseId) errors.exerciseId = 'Exercise is required.';
+  if (!validSeconds(input.activeSeconds)) errors.activeSeconds = `Use a whole number from 0 to ${MAX_SECONDS}.`;
+  if (!validSeconds(input.restSeconds)) errors.restSeconds = `Use a whole number from 0 to ${MAX_SECONDS}.`;
   if (String(input.extraCues ?? '').length > MAX_CUES) errors.extraCues = `Extra cues must be ${MAX_CUES} characters or fewer.`;
   return errors;
 }

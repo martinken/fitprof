@@ -16,6 +16,8 @@ test('backup schema omits settings/session and validates/canonicalizes known fie
   assert.equal(valid.exercises[0].name, 'Squat');
   assert.equal(valid.exercises[0].normalizedName, 'squat');
   assert.equal('ignored' in valid.exercises[0], false);
+  assert.equal(valid.occurrences[0].activeSeconds, 30);
+  assert.equal(valid.occurrences[0].restSeconds, 10);
 });
 
 test('full validation rejects missing references, duplicate names, and invalid positions', () => {
@@ -62,18 +64,26 @@ test('backups accept exercise and block type mismatches', () => {
   assert.equal(validated.blocks[0].type, 'standing');
 });
 
-test('version 2 backups round-trip notes and version 1 backups upgrade exercises', () => {
+test('version 3 backups round-trip occurrence timing and notes while older backups inherit exercise defaults', () => {
   const withNote = createBackup({
     ...source,
     occurrences: [
-      { ...source.occurrences[0], kind: 'exercise' },
+      { ...source.occurrences[0], kind: 'exercise', activeSeconds: 45, restSeconds: 15 },
       { id: 'n1', blockId: 'b1', kind: 'note', text: 'Bring bands', position: 1 }
     ]
   });
   const validated = validateBackup(withNote);
+  assert.equal(validated.occurrences[0].activeSeconds, 45);
+  assert.equal(validated.occurrences[0].restSeconds, 15);
   assert.deepEqual(validated.occurrences[1], { id: 'n1', blockId: 'b1', kind: 'note', text: 'Bring bands', position: 1 });
 
   const legacy = { ...createBackup(source), schemaVersion: 1 };
   legacy.occurrences = source.occurrences;
-  assert.equal(validateBackup(legacy).occurrences[0].kind, 'exercise');
+  const upgradedV1 = validateBackup(legacy).occurrences[0];
+  assert.equal(upgradedV1.kind, 'exercise');
+  assert.equal(upgradedV1.activeSeconds, 30);
+  assert.equal(upgradedV1.restSeconds, 10);
+
+  const version2 = { ...createBackup(source), schemaVersion: 2, occurrences: [{ ...source.occurrences[0], kind: 'exercise' }] };
+  assert.equal(validateBackup(version2).occurrences[0].activeSeconds, 30);
 });
