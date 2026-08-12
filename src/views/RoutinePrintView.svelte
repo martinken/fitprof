@@ -127,14 +127,14 @@
   .routine-meta .total-time { color: #244d34; font-weight: 800; }
   .blocks { display: grid; gap: 9mm; padding-top: 9mm; }
   .print-block { break-inside: auto; }
-  .print-block.new-print-page { break-before: page; }
-  .block-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4mm; border-bottom: 1px solid #9ca9a1; padding-bottom: 3mm; break-after: avoid; }
+  .print-block.new-print-page { break-before: page; page-break-before: always; }
+  .block-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4mm; border-bottom: 1px solid #9ca9a1; padding-bottom: 3mm; break-after: avoid-page; page-break-after: avoid; }
   .block-number { color: #39714e; font-size: 9pt; font-weight: 900; letter-spacing: .13em; }
   .block-header h2 { margin: 0; color: #17201b; font-size: 16pt; line-height: 1.1; }
   .block-header p { margin: 1mm 0 0; color: #68736c; font-size: 8.5pt; }
   .block-header > strong { color: #315c40; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
   .block-items { display: grid; }
-  .exercise-item { display: grid; grid-template-columns: 8mm minmax(0, 1fr) auto; gap: 3mm; border-bottom: 1px solid #dde2df; padding: 3.2mm 1mm; break-inside: avoid; }
+  .exercise-item { display: grid; grid-template-columns: 8mm minmax(0, 1fr) auto; gap: 3mm; border-bottom: 1px solid #dde2df; padding: 3.2mm 1mm; break-inside: avoid-page; page-break-inside: avoid; }
   .exercise-item.detailed { padding-top: 4mm; padding-bottom: 4mm; }
   .exercise-number { width: 6mm; height: 6mm; display: grid; place-items: center; border-radius: 50%; background: #e4eee7; color: #2e6543; font-size: 8pt; font-weight: 900; }
   .exercise-main { min-width: 0; }
@@ -147,11 +147,11 @@
   .coaching-cues strong { display: block; margin-bottom: .6mm; color: #667169; font-size: 6.8pt; letter-spacing: .09em; text-transform: uppercase; }
   .coaching-cues p { margin: 0; white-space: pre-wrap; }
   .extra-cue { border-left: 2px solid #a47c2d; padding-left: 3mm; color: #694f20; font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
-  .note-item { display: grid; grid-template-columns: 14mm minmax(0, 1fr); gap: 3mm; margin: 2.5mm 0; border: 1px solid #b8c0bb; border-radius: 2mm; background: #f1f3f1; padding: 3mm; break-inside: avoid; }
+  .note-item { display: grid; grid-template-columns: 14mm minmax(0, 1fr); gap: 3mm; margin: 2.5mm 0; border: 1px solid #b8c0bb; border-radius: 2mm; background: #f1f3f1; padding: 3mm; break-inside: avoid-page; page-break-inside: avoid; }
   .note-item span { color: #5c675f; font-size: 7pt; font-weight: 900; letter-spacing: .11em; text-transform: uppercase; }
   .note-item p { margin: 0; font-size: 9pt; line-height: 1.4; white-space: pre-wrap; }
   .empty-block { margin: 3mm 0; color: #7b847e; font-size: 9pt; font-style: italic; }
-  .document-footer { display: flex; justify-content: space-between; gap: 1rem; margin-top: 10mm; border-top: 1px solid #cdd3cf; padding-top: 3mm; color: #768079; font-size: 7pt; }
+  .document-footer { display: flex; justify-content: space-between; gap: 1rem; margin-top: 10mm; border-top: 1px solid #cdd3cf; padding-top: 3mm; color: #768079; font-size: 7pt; break-inside: avoid-page; page-break-inside: avoid; }
 
   @media (max-width: 700px), (orientation: portrait) {
     .preview-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; padding: .65rem; }
@@ -160,9 +160,9 @@
     .exercise-time { gap: 2mm; }
   }
 
-  @page { size: auto; margin: 0; }
+  @page { size: auto; margin: 0; background: #fff; }
   @media print {
-    :global(html), :global(body.routine-print-preview) { min-height: auto; margin: 0; overflow: visible; background: #fff; }
+    :global(html), :global(body.routine-print-preview) { min-height: auto; margin: 0; overflow: visible; background: #fff !important; }
     .screen-only { display: none !important; }
     .print-screen { min-height: auto; background: #fff; }
     .print-page {
@@ -175,12 +175,15 @@
       box-decoration-break: clone;
     }
     .document-header, .block-header, .exercise-item, .note-item, .extra-cue { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-    .blocks { display: block; }
+    /* Grid fragmentation is inconsistent in browser print engines. Normal
+       block flow keeps items intact and makes forced block breaks reliable. */
+    .blocks, .block-items { display: block; }
     .print-block + .print-block { margin-top: 7mm; }
     .print-block.new-print-page {
       margin-top: 0;
-      page-break-before: always;
-      break-before: page;
+      page-break-before: always !important;
+      break-before: page !important;
     }
+    .coaching-cues p, .note-item p { widows: 3; orphans: 3; }
   }
 </style>
