@@ -160,13 +160,27 @@
     .exercise-time { gap: 2mm; }
   }
 
-  @page { size: auto; margin: 12mm 14mm; }
+  @page { size: auto; margin: 0; }
   @media print {
-    :global(html), :global(body.routine-print-preview) { min-height: auto; overflow: visible; background: #fff; }
+    :global(html), :global(body.routine-print-preview) { min-height: auto; margin: 0; overflow: visible; background: #fff; }
     .screen-only { display: none !important; }
     .print-screen { min-height: auto; background: #fff; }
-    .print-page { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+    .print-page {
+      width: auto;
+      min-height: auto;
+      margin: 0;
+      padding: 14mm 16mm;
+      box-shadow: none;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+    }
     .document-header, .block-header, .exercise-item, .note-item, .extra-cue { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-    .blocks { gap: 7mm; }
+    .blocks { display: block; }
+    .print-block + .print-block { margin-top: 7mm; }
+    .print-block.new-print-page {
+      margin-top: 0;
+      page-break-before: always;
+      break-before: page;
+    }
   }
 </style>

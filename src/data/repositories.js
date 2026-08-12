@@ -16,13 +16,24 @@ import {
 import { collectTypes, normalizeType } from '../domain/types.js';
 
 function duplicateMessage(error, label) {
-  if (error?.name === 'ConstraintError') throw new ValidationError(`${label} name is already in use.`, { name: 'Choose a unique name.' });
+  if (error?.name === 'ConstraintError') throw duplicateNameError(label);
   throw error;
+}
+
+function duplicateNameError(label) {
+  return new ValidationError(`${label} name is already in use.`, { name: 'Choose a unique name.' });
+}
+
+async function assertUniqueBlockName(table, block) {
+  const existing = await table.where('[routineId+normalizedName]').equals([block.routineId, block.normalizedName]).first();
+  if (existing && existing.id !== block.id) throw duplicateNameError('Block');
 }
 
 async function rewritePositions(table, parentKey, parentId, items) {
   const sorted = ordered(items);
-  await table.bulkPut(sorted.map((item, index) => ({ ...item, position: -(index + 1) })));
+  const numericPositions = sorted.map((item) => item.position).filter(Number.isFinite);
+  const temporaryStart = (numericPositions.length ? Math.min(...numericPositions) : 0) - 1;
+  await table.bulkPut(sorted.map((item, index) => ({ ...item, position: temporaryStart - index })));
   await table.bulkPut(sorted.map((item, index) => ({ ...item, [parentKey]: parentId, position: index })));
 }
 
@@ -120,19 +131,29 @@ export function createRepositories(database) {
     async addBlock(routineId, input) {
       const errors = validateBlock(input);
       if (Object.keys(errors).length) throw new ValidationError('Block is invalid.', errors);
-      const position = await database.blocks.where('routineId').equals(routineId).count();
       const name = cleanName(input.name);
-      const block = { id: createId(), routineId, name, normalizedName: normalizeName(name), type: normalizeType(input.type), position };
-      try { await database.blocks.add(block); } catch (error) { duplicateMessage(error, 'Block'); }
-      return block;
+      const block = { id: createId(), routineId, name, normalizedName: normalizeName(name), type: normalizeType(input.type) };
+      return database.transaction('rw', database.blocks, async () => {
+        await assertUniqueBlockName(database.blocks, block);
+        const siblings = ordered(await database.blocks.where('routineId').equals(routineId).toArray());
+        if (siblings.some((item, position) => item.position !== position)) {
+          await rewritePositions(database.blocks, 'routineId', routineId, siblings);
+        }
+        const positionedBlock = { ...block, position: siblings.length };
+        await database.blocks.add(positionedBlock);
+        return positionedBlock;
+      });
     },
     async updateBlock(input) {
       const errors = validateBlock(input);
       if (Object.keys(errors).length) throw new ValidationError('Block is invalid.', errors);
       const name = cleanName(input.name);
       const block = { ...input, name, normalizedName: normalizeName(name), type: normalizeType(input.type) };
-      try { await database.blocks.put(block); } catch (error) { duplicateMessage(error, 'Block'); }
-      return block;
+      return database.transaction('rw', database.blocks, async () => {
+        await assertUniqueBlockName(database.blocks, block);
+        await database.blocks.put(block);
+        return block;
+      });
     },
     async removeBlock(blockId) {
       const block = await database.blocks.get(blockId);

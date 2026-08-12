@@ -20,14 +20,24 @@ test('backup schema omits settings/session and validates/canonicalizes known fie
   assert.equal(valid.occurrences[0].restSeconds, 10);
 });
 
-test('full validation rejects missing references, duplicate names, and invalid positions', () => {
+test('full validation rejects missing references and duplicate names while repairing gapped positions', () => {
   const missing = createBackup(source);
   missing.occurrences[0] = { ...missing.occurrences[0], exerciseId: 'nope' };
   assert.throws(() => validateBackup(missing), /Backup is invalid/);
   const duplicate = createBackup({ ...source, exercises: [...source.exercises, { ...source.exercises[0], id: 'e2' }] });
   assert.throws(() => validateBackup(duplicate), /Backup is invalid/);
-  const gapped = createBackup({ ...source, blocks: [{ ...source.blocks[0], position: 2 }] });
-  assert.throws(() => validateBackup(gapped), /Backup is invalid/);
+  const gapped = createBackup({
+    ...source,
+    blocks: [
+      { ...source.blocks[0], id: 'b0', name: 'Warm Up', normalizedName: 'warm up', position: 0 },
+      { ...source.blocks[0], id: 'b1', name: 'Balance', normalizedName: 'balance', position: 1 },
+      { ...source.blocks[0], id: 'b2', name: 'Intervals', normalizedName: 'intervals', position: 2 },
+      { ...source.blocks[0], id: 'b4', name: 'Core', normalizedName: 'core', position: 4 },
+      { ...source.blocks[0], id: 'b5', name: 'Cool down', normalizedName: 'cool down', position: 5 }
+    ]
+  });
+  const repaired = validateBackup(gapped);
+  assert.deepEqual(repaired.blocks.map((block) => block.position), [0, 1, 2, 3, 4]);
 });
 
 test('exercise conflict strategies skip or overwrite while preserving local ids', () => {

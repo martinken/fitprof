@@ -47,6 +47,24 @@ try {
   assert(rolledBack && (await db.blocks.where('routineId').equals(rollbackRoutine.id).count()) === 0, 'Failed multi-record writes should roll back.');
   await repos.routines.remove(rollbackRoutine.id);
 
+  const positionRepairRoutine = await repos.routines.save({ name: 'Position repair routine', routineType: 'hiit' });
+  await db.blocks.bulkAdd([
+    { id: 'position-0', routineId: positionRepairRoutine.id, name: 'Warm Up', normalizedName: 'warm up', type: 'warm-up', position: 0 },
+    { id: 'position-1', routineId: positionRepairRoutine.id, name: 'Balance', normalizedName: 'balance', type: 'standing', position: 1 },
+    { id: 'position-2', routineId: positionRepairRoutine.id, name: 'Intervals', normalizedName: 'intervals', type: 'standing', position: 2 },
+    { id: 'position-4', routineId: positionRepairRoutine.id, name: 'Core', normalizedName: 'core', type: 'back', position: 4 },
+    { id: 'position-5', routineId: positionRepairRoutine.id, name: 'Cool down', normalizedName: 'cool down', type: 'cool-down', position: 5 }
+  ]);
+  const appendedBlock = await repos.routines.addBlock(positionRepairRoutine.id, { name: 'Finisher', type: 'standing' });
+  const repairedBlocks = await db.blocks.where('routineId').equals(positionRepairRoutine.id).sortBy('position');
+  assert(repairedBlocks.map((item) => item.position).join(',') === '0,1,2,3,4,5', 'Adding a block should repair gapped sibling positions before appending.');
+  assert(appendedBlock.position === 5 && repairedBlocks[5].id === appendedBlock.id, 'The new block should be appended after repaired siblings.');
+  let duplicateBlockNameError;
+  try { await repos.routines.addBlock(positionRepairRoutine.id, { name: ' COOL   DOWN ', type: 'standing' }); }
+  catch (error) { duplicateBlockNameError = error; }
+  assert(duplicateBlockNameError?.errors?.name === 'Choose a unique name.', 'A real duplicate block name should retain the specific name validation message.');
+  await repos.routines.remove(positionRepairRoutine.id);
+
   const migrationName = `${name}-migration`;
   const legacy = new Dexie(migrationName);
   legacy.version(1).stores({
@@ -80,7 +98,7 @@ try {
   await repos.routines.remove(loadRoutine.id);
   await repos.exercises.remove(loadExercise.id);
   result.className = 'pass';
-  result.textContent = 'PASS — real IndexedDB schema, CRUD, graph assembly, reference blocking, cascades, rollback, and sample migration completed.';
+  result.textContent = 'PASS — real IndexedDB schema, CRUD, position repair, graph assembly, reference blocking, cascades, rollback, and sample migration completed.';
   document.title = 'PASS — FitProf IndexedDB harness';
 } catch (error) {
   result.className = 'fail';

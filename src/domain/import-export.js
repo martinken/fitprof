@@ -35,16 +35,16 @@ function validPosition(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
-function assertContiguous(items, parentKey, label) {
+function normalizePositions(items, parentKey) {
   const groups = new Map();
   for (const item of items) {
     const group = groups.get(item[parentKey]) ?? [];
-    group.push(item.position);
+    group.push(item);
     groups.set(item[parentKey], group);
   }
-  for (const positions of groups.values()) {
-    positions.sort((a, b) => a - b);
-    if (positions.some((position, index) => position !== index)) throw new ValidationError('Backup is invalid.', { import: `${label} must be contiguously ordered from zero.` });
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.position - b.position);
+    group.forEach((item, index) => { item.position = index; });
   }
 }
 
@@ -108,8 +108,8 @@ export function validateBackup(input) {
   assertUnique(blocks.map((item) => `${item.routineId}\0${item.position}`), 'Block positions within each routine');
   assertUnique(occurrences.map((item) => item.id), 'Occurrence ids');
   assertUnique(occurrences.map((item) => `${item.blockId}\0${item.position}`), 'Item positions within each block');
-  assertContiguous(blocks, 'routineId', 'Blocks');
-  assertContiguous(occurrences, 'blockId', 'Items within blocks');
+  normalizePositions(blocks, 'routineId');
+  normalizePositions(occurrences, 'blockId');
 
   const routineIds = new Set(routines.map((item) => item.id));
   const blockMap = new Map(blocks.map((item) => [item.id, item]));
