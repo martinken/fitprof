@@ -27,6 +27,7 @@ export default defineConfig({
       devOptions: { enabled: true, type: 'module' },
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
+        id: './',
         name: 'FitProf',
         short_name: 'FitProf',
         version: packageJson.version,

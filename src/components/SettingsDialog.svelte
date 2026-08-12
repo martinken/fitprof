@@ -7,6 +7,10 @@
   export let open = false;
   export let onImport = () => {};
   export let onExport = () => {};
+  export let pwaState = {};
+  export let onInstall = () => {};
+  export let onCheckForUpdate = () => {};
+  export let onApplyUpdate = () => {};
 
   const { stores } = getContext(APP_CONTEXT);
   const settingsStore = stores.settings;
@@ -38,6 +42,18 @@
       stores.notify(error.message, 'error');
     }
   }
+
+  $: updateMessage = pwaState.updateAvailable
+    ? 'A new version is ready to install.'
+    : pwaState.updateStatus === 'checking'
+      ? 'Checking for an update…'
+      : pwaState.updateStatus === 'current'
+        ? `Version ${appVersion} is up to date.`
+        : pwaState.updateStatus === 'offline'
+          ? 'Connect to the internet to check for updates.'
+          : pwaState.updateStatus === 'error'
+            ? 'FitProf could not check for updates. Try again when online.'
+            : `Current version: ${appVersion}`;
 </script>
 
 <dialog bind:this={dialog} on:close={close} on:cancel={close} aria-labelledby="settings-title">
@@ -72,7 +88,19 @@
       </div>
     </section>
 
-    <p class="app-version" aria-label={`FitProf version ${appVersion}`}>Version {appVersion}</p>
+    <section class="app-panel">
+      <h3>Install &amp; updates</h3>
+      <p>{updateMessage}</p>
+      <div class="row">
+        {#if !pwaState.installed}<button type="button" on:click={() => { close(); onInstall(); }}>Install FitProf</button>{/if}
+        {#if pwaState.updateAvailable}
+          <button type="button" class="primary" on:click={onApplyUpdate}>Update now</button>
+        {:else}
+          <button type="button" disabled={pwaState.updateStatus === 'checking'} on:click={onCheckForUpdate}>{pwaState.updateStatus === 'checking' ? 'Checking…' : 'Check for updates'}</button>
+        {/if}
+      </div>
+      {#if pwaState.installed}<small>Installed app</small>{/if}
+    </section>
 
     <div class="actions">
       <button type="button" class="ghost" on:click={close}>Cancel</button>
@@ -83,8 +111,9 @@
 
 <style>
   h2, h3, p { margin-bottom: 0; }
-  .data-panel { display: grid; gap: .75rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-  .data-panel p { color: var(--muted); line-height: 1.5; }
-  .app-version { color: var(--muted); font-size: .85em; text-align: center; }
+  .data-panel, .app-panel { display: grid; gap: .75rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+  .data-panel p, .app-panel p { color: var(--muted); line-height: 1.5; }
+  .app-panel small { color: var(--muted); font-weight: 700; }
+  .row { flex-wrap: wrap; }
   .actions { display: flex; justify-content: flex-end; gap: .7rem; }
 </style>

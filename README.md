@@ -23,6 +23,12 @@ Replace `<computer-name>` and `<lan-ip>` with the names shown by `hostname` and 
 
 These certificates are for local development only. A deployed copy needs a certificate issued by a trusted certificate authority and normal HTTPS hosting; never distribute or reuse the development private key. Test the installed app once while online so its offline cache is populated, then relaunch it without network access to verify the device-specific PWA setup.
 
+## Install and update the app
+
+Open FitProf in Safari on an iPad or iPhone, choose **Install FitProf**, and follow the displayed **Share → Add to Home Screen** instructions. On supported desktop and Android browsers, the same button opens the browser's native installation prompt. Launch the installed app from its Home Screen icon.
+
+FitProf checks for updates when it starts, returns to the foreground, reconnects to the internet, and once an hour while open. When an update is ready, choose **Update now** in the prompt. You can also use **Settings → Install & updates → Check for updates** at any time. There is no need to delete and reinstall the Home Screen app. Updates remain deferred while a coaching session is active so a class is not interrupted.
+
 ## Checks
 
 ```sh
