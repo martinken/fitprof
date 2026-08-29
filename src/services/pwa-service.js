@@ -100,7 +100,8 @@ export function createPwaService({
     if (!silent) setState({ updateStatus: 'checking', error: null });
 
     try {
-      const response = await fetcher(serviceWorkerUrl, {
+      const worker = registration?.active ?? registration?.waiting ?? registration?.installing;
+      const response = await fetcher(worker?.scriptURL ?? serviceWorkerUrl, {
         cache: 'no-store',
         headers: { cache: 'no-store', 'cache-control': 'no-cache' }
       });
