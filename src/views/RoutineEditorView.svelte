@@ -5,7 +5,7 @@
   import ExercisePicker from '../components/ExercisePicker.svelte';
   import PrintRoutineDialog from '../components/PrintRoutineDialog.svelte';
   import TypePicker from '../components/TypePicker.svelte';
-  import { ROUTINE_TYPES, ROUTINE_TYPE_LABELS } from '../domain/constants.js';
+  import { ROUTINE_TYPE_LABELS } from '../domain/constants.js';
   import { blockDuration, formatDuration, routineDuration } from '../domain/duration.js';
   import { moveById, ordered } from '../domain/ordering.js';
   import { formatTypeLabel, groupExercisesForBlock, normalizeType } from '../domain/types.js';
@@ -39,14 +39,15 @@
   let lastOccurrenceSnapshot = '';
   let occurrenceAutosaveStatus = '';
   let typeOptions = [];
+  let routineTypeOptions = [];
   let noteTextarea;
   let printDialogOpen = false;
 
   onMount(load);
   async function load(preserveSelection = true) {
     try {
-      const [nextGraph, exercises, availableTypes] = await Promise.all([repositories.routines.graph(routineId), repositories.exercises.list(), repositories.types.list()]);
-      graph = nextGraph; library = exercises; typeOptions = availableTypes;
+      const [nextGraph, exercises, availableTypes, availableRoutineTypes] = await Promise.all([repositories.routines.graph(routineId), repositories.exercises.list(), repositories.types.list(), repositories.routineTypes.list()]);
+      graph = nextGraph; library = exercises; typeOptions = availableTypes; routineTypeOptions = availableRoutineTypes;
       if (!graph) { status = 'not-found'; return; }
       if (!preserveSelection || !graph.blocks.some((item) => item.id === selectedBlockId)) selectedBlockId = graph.blocks[0]?.id ?? null;
       if (selectedOccurrenceId && !graph.occurrences.some((item) => item.id === selectedOccurrenceId)) selectedOccurrenceId = null;
@@ -119,6 +120,8 @@
   $: blockTypeHasUnsavedChanges = Boolean(selectedBlock && blockDraft && normalizeType(selectedBlock.type) !== normalizeType(blockDraft.type));
   $: exerciseCount = graph?.items.filter((item) => item.kind !== 'note').length ?? 0;
   $: noteCount = graph?.items.filter((item) => item.kind === 'note').length ?? 0;
+
+  function routineTypeLabel(value) { return ROUTINE_TYPE_LABELS[value] ?? formatTypeLabel(value); }
 
   function blockItems(blockId) { return ordered(graph?.occurrences.filter((item) => item.blockId === blockId) ?? []); }
   function blockExerciseCount(blockId) { return graph?.items.filter((item) => item.blockId === blockId && item.kind !== 'note').length ?? 0; }
@@ -274,7 +277,7 @@
   }
 </script>
 
-<AppShell title={graph?.routine.name ?? 'Routine'} subtitle={graph ? `${ROUTINE_TYPE_LABELS[graph.routine.routineType]} · ${exerciseCount} exercises${noteCount ? ` · ${noteCount} notes` : ''}` : ''}>
+<AppShell title={graph?.routine.name ?? 'Routine'} subtitle={graph ? `${routineTypeLabel(graph.routine.routineType)} · ${exerciseCount} exercises${noteCount ? ` · ${noteCount} notes` : ''}` : ''}>
   {#if status === 'loading'}<section class="panel state">Loading routine…</section>
   {:else if status === 'not-found'}<section class="panel state"><h1>Routine not found</h1><button on:click={() => router.navigate('/routines')}>Back to routines</button></section>
   {:else if status === 'error'}<section class="panel state"><h1>Unable to load routine</h1><button on:click={() => load(false)}>Try again</button></section>
@@ -284,7 +287,7 @@
         <button class="ghost" on:click={() => router.navigate('/routines')}>← Routines</button>
         <div class="identity">
           <input class="name-input" aria-label="Routine name" bind:value={graph.routine.name} maxlength="100" />
-          <div class="meta"><select aria-label="Routine type" bind:value={graph.routine.routineType}>{#each ROUTINE_TYPES as option}<option value={option}>{ROUTINE_TYPE_LABELS[option]}</option>{/each}</select><span>{graph.blocks.length} blocks</span><span>{exerciseCount} exercises{noteCount ? ` · ${noteCount} notes` : ''}</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
+          <div class="meta"><TypePicker bind:value={graph.routine.routineType} options={routineTypeOptions} label="Routine type" error={errors.routineType} /><span>{graph.blocks.length} blocks</span><span>{exerciseCount} exercises{noteCount ? ` · ${noteCount} notes` : ''}</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
         </div>
         <div class="routine-actions"><button class="ghost" on:click={() => (printDialogOpen = true)}>Export / Print</button><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
       </header>
@@ -393,7 +396,11 @@
   .identity { min-width: 0; display: grid; justify-items: center; gap: .35rem; }
   .name-input { min-height: 38px; border: 0; background: transparent; padding: 0; text-align: center; font-size: clamp(1.3rem, 2.5vw, 2rem); font-weight: 900; letter-spacing: -.03em; }
   .meta { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .75rem; }
-  .meta select { width: auto; min-height: 32px; padding: .2rem .5rem; font-size: .75rem; }
+  .meta :global(.type-field) { flex: 0 1 auto; }
+  .meta :global(.type-field > label) { display: flex; align-items: center; gap: .35rem; color: var(--muted); font-size: .75rem; }
+  .meta :global(.type-field select) { min-width: 0; }
+  .meta :global(.type-field > label + label) { display: grid; margin-top: .35rem; }
+  .meta :global(.type-field .field-error) { display: block; }
   .meta span + span::before { content: '·'; margin-right: .6rem; }
   .routine-actions { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
   .workspace { min-height: 0; display: grid; grid-template-columns: minmax(0, 61%) minmax(300px, 39%); }

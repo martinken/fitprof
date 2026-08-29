@@ -3,7 +3,8 @@
   import { APP_CONTEXT } from '../app/context.js';
   import AppShell from '../components/AppShell.svelte';
   import PrintRoutineDialog from '../components/PrintRoutineDialog.svelte';
-  import { ROUTINE_TYPES, ROUTINE_TYPE_LABELS } from '../domain/constants.js';
+  import TypePicker from '../components/TypePicker.svelte';
+  import { ROUTINE_TYPE_LABELS } from '../domain/constants.js';
   import { formatDuration, routineDuration } from '../domain/duration.js';
   import { buildRoutineSession, sessionIsActive } from '../services/session-service.js';
   import { formatTypeLabel } from '../domain/types.js';
@@ -13,6 +14,7 @@
   let status = 'loading';
   let error = null;
   let routines = [];
+  let routineTypeOptions = [];
   let selectedId = null;
   let selectedGraph = null;
   let query = '';
@@ -20,7 +22,7 @@
   let creating = false;
   let createDialog;
   let newRoutine = { name: '', routineType: 'strength' };
-  let createError = '';
+  let createErrors = {};
   let printDialogOpen = false;
 
   onMount(load);
@@ -28,7 +30,7 @@
   async function load() {
     status = 'loading';
     try {
-      routines = await repositories.routines.list();
+      [routines, routineTypeOptions] = await Promise.all([repositories.routines.list(), repositories.routineTypes.list()]);
       selectedId = routines.some((routine) => routine.id === selectedId) ? selectedId : routines[0]?.id ?? null;
       await loadSelected();
       status = 'ready';
@@ -43,7 +45,7 @@
 
   function showCreate() {
     newRoutine = { name: '', routineType: 'strength' };
-    createError = '';
+    createErrors = {};
     creating = true;
     createDialog.showModal();
   }
@@ -54,7 +56,7 @@
       createDialog.close(); creating = false;
       stores.notify('Routine created. Add your first block.');
       router.navigate(`/routines/${encodeURIComponent(routine.id)}`);
-    } catch (caught) { createError = caught.errors?.name ?? caught.message; }
+    } catch (caught) { createErrors = caught.errors ?? { form: caught.message }; }
   }
 
   async function start() {
@@ -75,6 +77,8 @@
   $: normalizedQuery = query.trim().toLocaleLowerCase('en-US');
   $: filtered = routines.filter((routine) => (type === 'all' || routine.routineType === type) && (!normalizedQuery || routine.normalizedName.includes(normalizedQuery)));
   $: if (status === 'ready' && filtered.length && !filtered.some((routine) => routine.id === selectedId)) select(filtered[0].id);
+
+  function routineTypeLabel(value) { return ROUTINE_TYPE_LABELS[value] ?? formatTypeLabel(value); }
 </script>
 
 <AppShell title="Routines" subtitle={`${routines.length} saved routines`}>
@@ -95,7 +99,7 @@
 
       <div class="filters">
         <label><span class="sr-only">Search routines</span><input type="search" bind:value={query} placeholder="Search routines…" /></label>
-        <label><span class="sr-only">Routine type</span><select bind:value={type}><option value="all">All types</option>{#each ROUTINE_TYPES as option}<option value={option}>{ROUTINE_TYPE_LABELS[option]}</option>{/each}</select></label>
+        <label><span class="sr-only">Routine type</span><select bind:value={type}><option value="all">All types</option>{#each routineTypeOptions as option}<option value={option}>{routineTypeLabel(option)}</option>{/each}</select></label>
       </div>
 
       <div class="cards" aria-live="polite">
@@ -107,7 +111,7 @@
           {#each filtered as routine (routine.id)}
             <button class:selected={selectedId === routine.id} class="routine-card" on:click={() => select(routine.id)}>
               <span class="orb" aria-hidden="true">{routine.name.slice(0, 1)}</span>
-              <span><strong>{routine.name}</strong><small>{ROUTINE_TYPE_LABELS[routine.routineType]} · {routine.blockCount} blocks · {routine.exerciseCount} exercises{routine.noteCount ? ` · ${routine.noteCount} notes` : ''}</small></span>
+              <span><strong>{routine.name}</strong><small>{routineTypeLabel(routine.routineType)} · {routine.blockCount} blocks · {routine.exerciseCount} exercises{routine.noteCount ? ` · ${routine.noteCount} notes` : ''}</small></span>
               <span class="duration">{formatDuration(routine.durationSeconds)}</span>
             </button>
           {/each}
@@ -118,7 +122,7 @@
     <article class="preview">
       {#if selectedGraph}
         <header class="preview-head">
-          <div><p class="eyebrow">{ROUTINE_TYPE_LABELS[selectedGraph.routine.routineType]} routine</p><h2>{selectedGraph.routine.name}</h2></div>
+          <div><p class="eyebrow">{routineTypeLabel(selectedGraph.routine.routineType)} routine</p><h2>{selectedGraph.routine.name}</h2></div>
           <div class="summary"><strong>{formatDuration(routineDuration(selectedGraph.items))}</strong><span>{selectedGraph.items.filter((item) => item.kind !== 'note').length} exercises{selectedGraph.items.some((item) => item.kind === 'note') ? ` · ${selectedGraph.items.filter((item) => item.kind === 'note').length} notes` : ''}</span></div>
         </header>
         <div class="preview-body">
@@ -149,8 +153,8 @@
   <form class="stack" on:submit|preventDefault={createRoutine}>
     <div class="spread"><div><p class="eyebrow">New coaching plan</p><h2 id="new-routine-title">Create routine</h2></div><button type="button" class="icon ghost" aria-label="Close create routine dialog" on:click={() => createDialog.close()}>×</button></div>
     <label>Routine name<input bind:value={newRoutine.name} maxlength="100" /></label>
-    <label>Routine type<select bind:value={newRoutine.routineType}>{#each ROUTINE_TYPES as option}<option value={option}>{ROUTINE_TYPE_LABELS[option]}</option>{/each}</select></label>
-    {#if createError}<p class="form-error">{createError}</p>{/if}
+    <TypePicker bind:value={newRoutine.routineType} options={routineTypeOptions} label="Routine type" error={createErrors.routineType} />
+    {#if createErrors.name || createErrors.form}<p class="form-error">{createErrors.name ?? createErrors.form}</p>{/if}
     <div class="dialog-actions"><button type="button" class="ghost" on:click={() => createDialog.close()}>Cancel</button><button class="primary" disabled={creating && !newRoutine.name.trim()}>Create routine</button></div>
   </form>
 </dialog>

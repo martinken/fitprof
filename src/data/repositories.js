@@ -1,7 +1,8 @@
 import { createId, cleanName, normalizeName } from '../domain/names.js';
-import { DEFAULT_SETTINGS } from '../domain/constants.js';
+import { DEFAULT_SETTINGS, ROUTINE_TYPES } from '../domain/constants.js';
 import { flattenRoutine, routineDuration } from '../domain/duration.js';
 import { ordered } from '../domain/ordering.js';
+import { createExerciseCopyRecord } from '../domain/exercise-copy.js';
 import { createRoutineCopyRecords } from '../domain/routine-copy.js';
 import {
   prepareExercise,
@@ -13,7 +14,7 @@ import {
   validateSettings,
   ValidationError
 } from '../domain/validation.js';
-import { collectTypes, normalizeType } from '../domain/types.js';
+import { collectRoutineTypes, collectTypes, normalizeType } from '../domain/types.js';
 
 function duplicateMessage(error, label) {
   if (error?.name === 'ConstraintError') throw duplicateNameError(label);
@@ -52,6 +53,17 @@ export function createRepositories(database) {
       const record = prepareExercise(input, input.id ?? createId());
       try { await database.exercises.put(record); } catch (error) { duplicateMessage(error, 'Exercise'); }
       return record;
+    },
+    async copy(id, name) {
+      try {
+        return await database.transaction('rw', database.exercises, async () => {
+          const source = await database.exercises.get(id);
+          if (!source) throw new ValidationError('Exercise no longer exists.', { form: 'The source exercise could not be found.' });
+          const copy = createExerciseCopyRecord(source, name);
+          await database.exercises.add(copy);
+          return copy;
+        });
+      } catch (error) { duplicateMessage(error, 'Exercise'); }
     },
     async references(id) {
       const occurrences = (await database.occurrences.where('exerciseId').equals(id).toArray()).filter((item) => item.kind !== 'note');
@@ -268,5 +280,12 @@ export function createRepositories(database) {
     }
   };
 
-  return { exercises, routines, settings, sessions, types, database };
+  const routineTypes = {
+    async list() {
+      const routines = await database.routines.toArray();
+      return collectRoutineTypes(routines, ROUTINE_TYPES);
+    }
+  };
+
+  return { exercises, routines, settings, sessions, types, routineTypes, database };
 }

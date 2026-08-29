@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, FONTS, ROUTINE_TYPES, THEMES, UI_SIZES } from './constants.js';
+import { DEFAULT_SETTINGS, FONTS, THEMES, UI_SIZES } from './constants.js';
 import { cleanName, normalizeName } from './names.js';
 import { MAX_TYPE_LENGTH, normalizeType, typeIsRetired } from './types.js';
 
@@ -54,7 +54,10 @@ export function validateRoutine(input = {}) {
   const name = cleanName(input.name);
   if (!name) errors.name = 'Name is required.';
   else if (name.length > MAX_NAME) errors.name = `Name must be ${MAX_NAME} characters or fewer.`;
-  if (!ROUTINE_TYPES.includes(input.routineType)) errors.routineType = 'Choose a valid routine type.';
+  const routineType = normalizeType(input.routineType);
+  if (!routineType) errors.routineType = 'Routine type is required.';
+  else if (typeIsRetired(routineType)) errors.routineType = 'Choose a specific routine type.';
+  else if (routineType.length > MAX_TYPE_LENGTH) errors.routineType = `Routine type must be ${MAX_TYPE_LENGTH} characters or fewer.`;
   return errors;
 }
 
@@ -62,7 +65,7 @@ export function prepareRoutine(input, id = input.id) {
   const errors = validateRoutine(input);
   if (Object.keys(errors).length) throw new ValidationError('Routine is invalid.', errors);
   const name = cleanName(input.name);
-  return { ...(id ? { id } : {}), name, normalizedName: normalizeName(name), routineType: input.routineType };
+  return { ...(id ? { id } : {}), name, normalizedName: normalizeName(name), routineType: normalizeType(input.routineType) };
 }
 
 export function validateBlock(input = {}) {

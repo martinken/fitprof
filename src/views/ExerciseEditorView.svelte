@@ -12,6 +12,7 @@
   let form = { ...DEFAULT_EXERCISE };
   let errors = {};
   let saving = false;
+  let copying = false;
   let notFound = false;
   let references = [];
   let typeOptions = [];
@@ -71,6 +72,20 @@
     } finally { saving = false; }
   }
 
+  async function copyExercise() {
+    const name = prompt('Name for the copied exercise:', `${form.name} copy`);
+    if (name === null) return;
+    copying = true; errors = {};
+    try {
+      const copied = await repositories.exercises.copy(exerciseId, name);
+      stores.notify(`Copied exercise as “${copied.name}”.`);
+      router.navigate(`/exercises/${encodeURIComponent(copied.id)}`);
+    } catch (error) {
+      errors = error.errors ?? { form: error.message };
+      stores.notify(Object.values(errors)[0] ?? error.message, 'error');
+    } finally { copying = false; }
+  }
+
   async function remove() {
     if (references.length) { errors = { references: `This exercise is used by: ${references.map((routine) => routine.name).join(', ')}.` }; return; }
     if (!confirm(`Delete “${form.name}”? This cannot be undone.`)) return;
@@ -92,7 +107,7 @@
       <header class="editor-head">
         <button class="ghost" on:click={() => router.navigate('/exercises')}>← Library</button>
         <div><p class="eyebrow">{exerciseId ? 'Exercise details' : 'Create once, reuse anywhere'}</p><h1>{form.name || 'Untitled exercise'}</h1></div>
-        {#if exerciseId}<button class="danger ghost" on:click={remove}>Delete</button>{/if}
+        {#if exerciseId}<div class="editor-head-actions"><button class="ghost" on:click={copyExercise} disabled={copying}>{copying ? 'Copying…' : 'Copy exercise'}</button><button class="danger ghost" on:click={remove}>Delete</button></div>{/if}
       </header>
 
       <form on:submit|preventDefault={save} novalidate>
@@ -136,7 +151,7 @@
   .editor { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
   .editor-head { display: grid; grid-template-columns: 1fr minmax(0, 2fr) 1fr; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line); padding: 1.2rem clamp(1rem, 2.4vw, 2rem); }
   .editor-head > div { text-align: center; }
-  .editor-head .danger { justify-self: end; }
+  .editor-head-actions { justify-self: end; display: flex; gap: .6rem; }
   h1, p { margin-bottom: 0; }
   form { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
   .fields { min-height: 0; overflow-y: auto; width: min(800px, 100%); margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 1.2rem; padding: clamp(1.3rem, 3vw, 2.4rem); }

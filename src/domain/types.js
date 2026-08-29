@@ -31,6 +31,10 @@ export function collectTypes(...collections) {
   return [...types].sort((left, right) => left.localeCompare(right, 'en-US'));
 }
 
+export function collectRoutineTypes(routines = [], builtInTypes = []) {
+  return collectTypes(builtInTypes, routines.map((routine) => routine?.routineType));
+}
+
 export function typeIsRetired(value) {
   return RETIRED_TYPES.has(normalizeType(value));
 }

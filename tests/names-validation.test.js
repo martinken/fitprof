@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanName, normalizeName } from '../src/domain/names.js';
-import { normalizeStoredSettings, prepareExercise, validateBlock, validateExercise, validateNote, validateOccurrence, validateRoutine, validateSettings } from '../src/domain/validation.js';
-import { collectTypes, formatBlockTypeTransition, formatTypeLabel, groupExercisesForBlock, normalizeType, typesMatch } from '../src/domain/types.js';
+import { normalizeStoredSettings, prepareExercise, prepareRoutine, validateBlock, validateExercise, validateNote, validateOccurrence, validateRoutine, validateSettings } from '../src/domain/validation.js';
+import { collectRoutineTypes, collectTypes, formatBlockTypeTransition, formatTypeLabel, groupExercisesForBlock, normalizeType, typesMatch } from '../src/domain/types.js';
 
 test('names are trimmed, whitespace-collapsed, and normalized with en-US casing', () => {
   assert.equal(cleanName('  Slow   Squat\n Flow '), 'Slow Squat Flow');
@@ -31,9 +31,17 @@ test('block type transition labels appear only when the next type changes', () =
   assert.equal(formatBlockTypeTransition('standing', ''), '');
 });
 
-test('routine type is independent and HIIT uses the canonical value', () => {
+test('routine types accept built-ins and user-defined values', () => {
   assert.deepEqual(validateRoutine({ name: 'Intervals', routineType: 'hiit' }), {});
-  assert.ok(validateRoutine({ name: 'Intervals', routineType: 'standing' }).routineType);
+  assert.deepEqual(validateRoutine({ name: 'Intervals', routineType: '  mobility   flow ' }), {});
+  assert.equal(prepareRoutine({ name: 'Intervals', routineType: '  Mobility   Flow ' }).routineType, 'mobility flow');
+});
+
+test('routine type catalog keeps built-ins and includes types used by routines', () => {
+  assert.deepEqual(
+    collectRoutineTypes([{ routineType: 'Mobility flow' }, { routineType: 'strength' }], ['yoga', 'strength']),
+    ['mobility flow', 'strength', 'yoga']
+  );
 });
 
 test('mixed is retired and exact type matching is used only for picker grouping', () => {

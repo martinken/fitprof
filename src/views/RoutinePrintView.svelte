@@ -18,6 +18,8 @@
   let documentModel = null;
   let error = null;
 
+  function routineTypeLabel(value) { return ROUTINE_TYPE_LABELS[value] ?? formatTypeLabel(value); }
+
   onMount(async () => {
     document.body.classList.add('routine-print-preview');
     try {
@@ -59,7 +61,7 @@
         <p class="document-kind">{documentModel.mode === 'detailed' ? 'Detailed coaching plan' : 'Summary outline'}</p>
         <h1>{documentModel.routine.name}</h1>
         <div class="routine-meta">
-          <span>{ROUTINE_TYPE_LABELS[documentModel.routine.routineType] ?? documentModel.routine.routineType}</span>
+        <span>{routineTypeLabel(documentModel.routine.routineType)}</span>
           <span>{documentModel.blockCount} {documentModel.blockCount === 1 ? 'block' : 'blocks'}</span>
           <span>{documentModel.exerciseCount} {documentModel.exerciseCount === 1 ? 'exercise' : 'exercises'}</span>
           {#if documentModel.noteCount}<span>{documentModel.noteCount} {documentModel.noteCount === 1 ? 'note' : 'notes'}</span>{/if}
