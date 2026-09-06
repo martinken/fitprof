@@ -15,6 +15,7 @@ import {
   ValidationError
 } from '../domain/validation.js';
 import { collectRoutineTypes, collectTypes, normalizeType } from '../domain/types.js';
+import { dateKeyFromDate, isDateKey, parseDateKey } from '../domain/calendar.js';
 
 function duplicateMessage(error, label) {
   if (error?.name === 'ConstraintError') throw duplicateNameError(label);
@@ -99,7 +100,16 @@ export function createRepositories(database) {
     get(id) { return database.routines.get(id); },
     async save(input) {
       const record = prepareRoutine(input, input.id ?? createId());
-      try { await database.routines.put(record); } catch (error) { duplicateMessage(error, 'Routine'); }
+      try {
+        await database.transaction('rw', database.routines, database.scheduleEntries, async () => {
+          await database.routines.put(record);
+          await database.scheduleEntries.where('routineId').equals(record.id).modify({
+            routineNameSnapshot: record.name,
+            routineTypeSnapshot: record.routineType,
+            updatedAt: new Date().toISOString()
+          });
+        });
+      } catch (error) { duplicateMessage(error, 'Routine'); }
       return record;
     },
     async graph(id) {
@@ -133,10 +143,12 @@ export function createRepositories(database) {
       } catch (error) { duplicateMessage(error, 'Routine'); }
     },
     async remove(id) {
-      await database.transaction('rw', database.routines, database.blocks, database.occurrences, async () => {
+      await database.transaction('rw', database.routines, database.blocks, database.occurrences, database.scheduleEntries, database.routineRuns, async () => {
         const blocks = await database.blocks.where('routineId').equals(id).toArray();
         for (const block of blocks) await database.occurrences.where('blockId').equals(block.id).delete();
         await database.blocks.where('routineId').equals(id).delete();
+        await database.scheduleEntries.where('routineId').equals(id).modify({ routineId: null });
+        await database.routineRuns.where('routineId').equals(id).modify({ routineId: null });
         await database.routines.delete(id);
       });
     },
@@ -287,5 +299,123 @@ export function createRepositories(database) {
     }
   };
 
-  return { exercises, routines, settings, sessions, types, routineTypes, database };
+  function requireDateKey(value) {
+    if (!isDateKey(value)) throw new ValidationError('Schedule date is invalid.', { dateKey: 'Choose a real calendar date.' });
+    return value;
+  }
+
+  const schedule = {
+    async listRange(firstDateKey, lastDateKey) {
+      requireDateKey(firstDateKey);
+      requireDateKey(lastDateKey);
+      if (firstDateKey > lastDateKey) throw new ValidationError('Schedule range is invalid.');
+      const [entries, runs] = await Promise.all([
+        database.scheduleEntries.where('dateKey').between(firstDateKey, lastDateKey, true, true).toArray(),
+        database.routineRuns.where('dateKey').between(firstDateKey, lastDateKey, true, true).toArray()
+      ]);
+      return { entries, runs };
+    },
+    async getDay(dateKey) {
+      requireDateKey(dateKey);
+      const [entries, runs] = await Promise.all([
+        database.scheduleEntries.where('dateKey').equals(dateKey).toArray(),
+        database.routineRuns.where('dateKey').equals(dateKey).toArray()
+      ]);
+      const entryIds = entries.map((entry) => entry.id);
+      const linkedRuns = entryIds.length ? await database.routineRuns.where('scheduleEntryId').anyOf(entryIds).toArray() : [];
+      return { entries, runs, linkedRuns };
+    },
+    get(id) { return database.scheduleEntries.get(id); },
+    async add(dateKey, routineId, now = new Date()) {
+      requireDateKey(dateKey);
+      const routine = await database.routines.get(routineId);
+      if (!routine) throw new ValidationError('Routine no longer exists.', { routineId: 'Choose an available routine.' });
+      const timestamp = new Date(now).toISOString();
+      const entry = {
+        id: createId(),
+        dateKey,
+        routineId: routine.id,
+        routineNameSnapshot: routine.name,
+        routineTypeSnapshot: routine.routineType,
+        createdAt: timestamp,
+        updatedAt: timestamp
+      };
+      await database.scheduleEntries.add(entry);
+      return entry;
+    },
+    async addRun(dateKey, routineId, recordedAt = new Date()) {
+      requireDateKey(dateKey);
+      const routine = await database.routines.get(routineId);
+      if (!routine) throw new ValidationError('Routine no longer exists.', { routineId: 'Choose an available routine.' });
+      const recorded = new Date(recordedAt);
+      if (Number.isNaN(recorded.getTime())) throw new ValidationError('Recorded time is invalid.');
+      const id = createId();
+      const nominalTime = parseDateKey(dateKey).toISOString();
+      const run = {
+        id,
+        sessionId: `manual:${id}`,
+        dateKey,
+        routineId: routine.id,
+        routineNameSnapshot: routine.name,
+        routineTypeSnapshot: routine.routineType,
+        scheduleEntryId: null,
+        startedAt: nominalTime,
+        completedAt: nominalTime,
+        recordedAt: recorded.toISOString(),
+        completionReason: 'manual',
+        completionPercent: 100
+      };
+      await database.routineRuns.add(run);
+      return run;
+    },
+    async remove(id) {
+      await database.transaction('rw', database.scheduleEntries, database.routineRuns, async () => {
+        await database.scheduleEntries.delete(id);
+        await database.routineRuns.where('scheduleEntryId').equals(id).modify({ scheduleEntryId: null });
+      });
+    },
+    removeRun(id) { return database.routineRuns.delete(id); },
+    async recordCompletion(session, completedAt = Date.now()) {
+      if (!session || session.mode !== 'routine' || session.phase !== 'complete' || !session.id || !session.runRecordId) return { session, run: null };
+      const completed = new Date(completedAt);
+      if (Number.isNaN(completed.getTime())) throw new ValidationError('Completion time is invalid.');
+      const started = new Date(session.startedAt);
+      if (Number.isNaN(started.getTime()) || !isDateKey(session.dateKey)) throw new ValidationError('Session tracking data is invalid.');
+      return database.transaction('rw', database.routineRuns, database.sessions, database.routines, database.scheduleEntries, async () => {
+        const existing = await database.routineRuns.where('sessionId').equals(session.id).first();
+        const completedSession = { ...session, completionRecordedAt: session.completionRecordedAt ?? completed.toISOString(), key: 'active' };
+        if (existing) {
+          await database.sessions.put(completedSession);
+          return { session: completedSession, run: existing };
+        }
+        const [currentRoutine, currentScheduleEntry] = await Promise.all([
+          session.routine?.id ? database.routines.get(session.routine.id) : null,
+          session.scheduleEntryId ? database.scheduleEntries.get(session.scheduleEntryId) : null
+        ]);
+        const run = {
+          id: session.runRecordId,
+          sessionId: session.id,
+          dateKey: session.dateKey ?? dateKeyFromDate(started),
+          routineId: currentRoutine?.id ?? null,
+          routineNameSnapshot: String(session.routine?.name ?? 'Deleted routine'),
+          routineTypeSnapshot: normalizeType(session.routine?.routineType),
+          scheduleEntryId: currentScheduleEntry?.id ?? null,
+          startedAt: started.toISOString(),
+          completedAt: completed.toISOString(),
+          recordedAt: completed.toISOString(),
+          completionReason: session.completionReason === 'ended-early' ? 'ended-early' : 'finished',
+          completionPercent: session.completionReason === 'ended-early' ? Math.min(100, Math.max(0, Math.round(Number(session.completionPercent) || 0))) : 100
+        };
+        await database.routineRuns.add(run);
+        await database.sessions.put(completedSession);
+        return { session: completedSession, run };
+      });
+    },
+    async futureReferenceCount(routineId, todayKey = dateKeyFromDate()) {
+      requireDateKey(todayKey);
+      return database.scheduleEntries.where('routineId').equals(routineId).filter((entry) => entry.dateKey >= todayKey).count();
+    }
+  };
+
+  return { exercises, routines, settings, sessions, types, routineTypes, schedule, database };
 }

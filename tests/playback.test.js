@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catchUpSession, continueNoteSession, createSession, navigateSession, pauseSession, remainingSeconds, resumeSession, routineElapsedSeconds, routineProgress, routineTotalSeconds } from '../src/domain/playback.js';
+import { catchUpSession, continueNoteSession, createSession, navigateSession, pauseSession, remainingSeconds, restartSession, resumeSession, routineElapsedSeconds, routineProgress, routineTotalSeconds } from '../src/domain/playback.js';
 
 const routine = { id: 'r', name: 'Test', routineType: 'strength' };
 
@@ -100,4 +100,22 @@ test('first, consecutive, and final notes require individual acknowledgement', (
   assert.equal(finalNote.overallIndex, 3);
   assert.equal(routineTotalSeconds(finalNote), 1);
   assert.equal(continueNoteSession(finalNote, 1300).phase, 'complete');
+});
+
+test('routine sessions are trackable, previews are not, and restart gets a new run identity', () => {
+  const ids = ['session-a', 'run-a'];
+  const routineSession = createSession({ routine, items: [{ activeSeconds: 1, restSeconds: 0 }], now: new Date(2026, 7, 30, 9).getTime(), scheduleEntryId: 'scheduled', idFactory: () => ids.shift() });
+  assert.equal(routineSession.id, 'session-a');
+  assert.equal(routineSession.runRecordId, 'run-a');
+  assert.equal(routineSession.dateKey, '2026-08-30');
+  assert.equal(routineSession.scheduleEntryId, 'scheduled');
+  const preview = createSession({ routine, items: [{ activeSeconds: 1, restSeconds: 0 }], mode: 'preview', idFactory: () => 'preview' });
+  assert.equal(preview.runRecordId, null);
+  assert.equal(preview.scheduleEntryId, null);
+  const restartIds = ['session-b', 'run-b'];
+  const restarted = restartSession({ ...routineSession, phase: 'complete', completionRecordedAt: 'done' }, new Date(2026, 7, 31, 9).getTime(), () => restartIds.shift());
+  assert.equal(restarted.id, 'session-b');
+  assert.equal(restarted.runRecordId, 'run-b');
+  assert.equal(restarted.dateKey, '2026-08-31');
+  assert.equal('completionRecordedAt' in restarted, false);
 });

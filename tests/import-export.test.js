@@ -11,13 +11,59 @@ const source = {
 
 test('backup schema omits settings/session and validates/canonicalizes known fields', () => {
   const backup = createBackup(source, '2025-01-01T00:00:00.000Z');
-  assert.deepEqual(Object.keys(backup), ['schemaVersion', 'exportedAt', 'exercises', 'routines', 'blocks', 'occurrences']);
+  assert.deepEqual(Object.keys(backup), ['schemaVersion', 'exportedAt', 'exercises', 'routines', 'blocks', 'occurrences', 'scheduleEntries', 'routineRuns']);
   const valid = validateBackup(backup);
   assert.equal(valid.exercises[0].name, 'Squat');
   assert.equal(valid.exercises[0].normalizedName, 'squat');
   assert.equal('ignored' in valid.exercises[0], false);
   assert.equal(valid.occurrences[0].activeSeconds, 30);
   assert.equal(valid.occurrences[0].restSeconds, 10);
+});
+
+test('version 4 backups preserve schedule entries and completed runs', () => {
+  const scheduleEntries = [{
+    id: 's1', dateKey: '2026-08-30', routineId: 'r1', routineNameSnapshot: 'Strength', routineTypeSnapshot: 'strength',
+    createdAt: '2026-08-01T12:00:00.000Z', updatedAt: '2026-08-01T12:00:00.000Z'
+  }];
+  const routineRuns = [{
+    id: 'run1', sessionId: 'session1', dateKey: '2026-08-30', routineId: 'r1', routineNameSnapshot: 'Strength', routineTypeSnapshot: 'strength',
+    scheduleEntryId: 's1', startedAt: '2026-08-30T13:00:00.000Z', completedAt: '2026-08-30T14:00:00.000Z'
+  }];
+  const validated = validateBackup(createBackup({ ...source, scheduleEntries, routineRuns }));
+  assert.equal(validated.scheduleEntries[0].id, 's1');
+  assert.equal(validated.routineRuns[0].sessionId, 'session1');
+  assert.equal(validated.routineRuns[0].completionReason, 'finished');
+  assert.equal(validated.routineRuns[0].completionPercent, 100);
+  assert.throws(
+    () => validateBackup(createBackup({ ...source, scheduleEntries: [], routineRuns })),
+    (error) => error.errors?.import === 'A run record references a missing schedule entry.'
+  );
+});
+
+test('version 4 backups retain valid early completion details', () => {
+  const scheduleEntries = [{ id: 's1', dateKey: '2026-08-30', routineId: 'r1', routineNameSnapshot: 'Strength', routineTypeSnapshot: 'strength', createdAt: '2026-08-01T12:00:00.000Z', updatedAt: '2026-08-01T12:00:00.000Z' }];
+  const routineRuns = [{ id: 'run1', sessionId: 'session1', dateKey: '2026-08-30', routineId: 'r1', routineNameSnapshot: 'Strength', routineTypeSnapshot: 'strength', scheduleEntryId: 's1', startedAt: '2026-08-30T13:00:00.000Z', completedAt: '2026-08-30T14:00:00.000Z', completionReason: 'ended-early', completionPercent: 82 }];
+  const run = validateBackup(createBackup({ ...source, scheduleEntries, routineRuns })).routineRuns[0];
+  assert.equal(run.completionReason, 'ended-early');
+  assert.equal(run.completionPercent, 82);
+});
+
+test('version 4 backups retain manually recorded runs', () => {
+  const routineRuns = [{ id: 'manual1', sessionId: 'manual:manual1', dateKey: '2026-08-28', routineId: 'r1', routineNameSnapshot: 'Strength', routineTypeSnapshot: 'strength', scheduleEntryId: null, startedAt: '2026-08-28T16:00:00.000Z', completedAt: '2026-08-28T16:00:00.000Z', recordedAt: '2026-08-31T12:00:00.000Z', completionReason: 'manual', completionPercent: 100 }];
+  const run = validateBackup(createBackup({ ...source, routineRuns })).routineRuns[0];
+  assert.equal(run.completionReason, 'manual');
+  assert.equal(run.recordedAt, '2026-08-31T12:00:00.000Z');
+});
+
+test('versions 1 through 3 import with empty calendar history', () => {
+  for (const schemaVersion of [1, 2, 3]) {
+    const legacy = { ...createBackup(source), schemaVersion };
+    delete legacy.scheduleEntries;
+    delete legacy.routineRuns;
+    if (schemaVersion === 1) legacy.occurrences = source.occurrences;
+    assert.deepEqual(validateBackup(legacy).scheduleEntries, []);
+    assert.deepEqual(validateBackup(legacy).routineRuns, []);
+  }
 });
 
 test('full validation rejects missing references and duplicate names while repairing gapped positions', () => {

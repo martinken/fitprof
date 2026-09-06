@@ -26,6 +26,7 @@
       {/if}
       <nav aria-label="Primary navigation">
         <a use:router.link class:active={activePath.startsWith('/routines')} href="/routines">Routines</a>
+        <a use:router.link class:active={activePath.startsWith('/schedule')} href="/schedule">Schedule</a>
         <a use:router.link class:active={activePath.startsWith('/exercises')} href="/exercises">Exercises</a>
         <button class="ghost settings-button" on:click={openSettings} aria-label="Open settings">Settings</button>
       </nav>
@@ -37,6 +38,7 @@
   {#if !hideChrome}
     <footer class="mobile-nav" aria-label="Mobile navigation">
       <a use:router.link class:active={activePath.startsWith('/routines')} href="/routines">Routines</a>
+      <a use:router.link class:active={activePath.startsWith('/schedule')} href="/schedule">Schedule</a>
       <a use:router.link class:active={activePath.startsWith('/exercises')} href="/exercises">Exercises</a>
       <button class="ghost" on:click={openSettings}>Settings</button>
     </footer>
@@ -71,7 +73,7 @@
     .page-heading { justify-items: end; }
     nav { display: none; }
     .content { min-height: 0; }
-    .mobile-nav { position: sticky; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 94%, transparent); padding: .55rem max(.4rem, env(safe-area-inset-right)) calc(.55rem + env(safe-area-inset-bottom)) max(.4rem, env(safe-area-inset-left)); backdrop-filter: blur(12px); }
+    .mobile-nav { position: sticky; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 94%, transparent); padding: .55rem max(.4rem, env(safe-area-inset-right)) calc(.55rem + env(safe-area-inset-bottom)) max(.4rem, env(safe-area-inset-left)); backdrop-filter: blur(12px); }
     .mobile-nav a, .mobile-nav button { min-height: 48px; display: grid; place-items: center; border: 0; border-radius: 12px; background: transparent; color: var(--muted); text-decoration: none; font-weight: 750; }
     .mobile-nav .active { background: var(--selected); color: var(--text); }
     .toast { bottom: 5rem; }

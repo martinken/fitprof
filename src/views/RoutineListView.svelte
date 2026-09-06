@@ -6,7 +6,7 @@
   import TypePicker from '../components/TypePicker.svelte';
   import { ROUTINE_TYPE_LABELS } from '../domain/constants.js';
   import { formatDuration, routineDuration } from '../domain/duration.js';
-  import { buildRoutineSession, sessionIsActive } from '../services/session-service.js';
+  import { assessSessionEnd, buildRoutineSession, sessionIsActive } from '../services/session-service.js';
   import { formatTypeLabel } from '../domain/types.js';
 
   const { repositories, router, stores, openSettings } = getContext(APP_CONTEXT);
@@ -69,7 +69,17 @@
   }
 
   async function endActive() {
-    if (!confirm('End the active session?')) return;
+    const assessment = assessSessionEnd($sessionStore.value, Date.now());
+    const trackingMessage = $sessionStore.value?.mode !== 'routine'
+      ? 'This preview will not be added to run history.'
+      : assessment.shouldRecord
+        ? `You reached ${assessment.percentage}% of the routine, so this will count as a completed run.`
+        : `You reached ${assessment.percentage}% of the routine. Runs count after 80%, so this will not be added to run history.`;
+    if (!confirm(`End the active session? ${trackingMessage}`)) return;
+    if (assessment.shouldRecord) {
+      try { await stores.session.complete(assessment.completedSession, Date.now()); }
+      catch (error) { stores.notify(`Run history could not be saved: ${error.message}`, 'error'); return; }
+    }
     await stores.session.clear();
     stores.notify('Session ended.');
   }

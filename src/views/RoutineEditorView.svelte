@@ -139,7 +139,9 @@
   }
 
   async function deleteRoutine() {
-    if (!confirm(`Delete “${graph.routine.name}” and all of its blocks?`)) return;
+    const scheduledCount = await repositories.schedule.futureReferenceCount(routineId);
+    const scheduleMessage = scheduledCount ? ` ${scheduledCount} current or future schedule ${scheduledCount === 1 ? 'entry' : 'entries'} will remain visible but cannot be started.` : '';
+    if (!confirm(`Delete “${graph.routine.name}” and all of its blocks?${scheduleMessage}`)) return;
     await repositories.routines.remove(routineId); await stores.session.load(); stores.notify('Routine deleted.'); router.navigate('/routines');
   }
 
@@ -263,17 +265,17 @@
     await repositories.routines.reorderOccurrences(blockId, next.map((item) => item.id)); await load();
   }
 
-  async function start(startIndex = 0, running = true) {
+  async function start(startIndex = 0, running = true, mode = 'routine') {
     try {
       if (sessionIsActive($sessionStore.value) && !confirm(`Replace the active “${$sessionStore.value.routine.name}” session?`)) return;
-      const session = await buildRoutineSession(repositories, routineId, { startIndex, running });
+      const session = await buildRoutineSession(repositories, routineId, { startIndex, running, mode });
       await stores.session.save(session); router.navigate('/playback');
     } catch (error) { stores.notify(error.message, 'error'); }
   }
 
   function previewOccurrence() {
     const index = graph.items.findIndex((item) => item.occurrenceId === selectedOccurrenceId);
-    start(index, false);
+    start(index, false, 'preview');
   }
 </script>
 

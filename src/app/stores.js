@@ -39,6 +39,11 @@ export function createAppStores(repositories) {
     await repositories.sessions.clear();
     session.set({ status: 'ready', value: null, error: null });
   };
+  session.complete = async (value, completedAt = Date.now()) => {
+    const result = await repositories.schedule.recordCompletion(value, completedAt);
+    session.set({ status: 'ready', value: result.session, error: null });
+    return result;
+  };
 
   const toast = writable(null);
   let toastTimer;

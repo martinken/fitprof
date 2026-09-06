@@ -9,9 +9,10 @@ import {
   ValidationError
 } from './validation.js';
 import { normalizeType } from './types.js';
+import { isDateKey } from './calendar.js';
 
-export const EXPORT_SCHEMA_VERSION = 3;
-const SUPPORTED_SCHEMA_VERSIONS = [1, 2, EXPORT_SCHEMA_VERSION];
+export const EXPORT_SCHEMA_VERSION = 4;
+const SUPPORTED_SCHEMA_VERSIONS = [1, 2, 3, EXPORT_SCHEMA_VERSION];
 
 function requireArray(value, name) {
   if (!Array.isArray(value)) throw new ValidationError('Backup is invalid.', { import: `“${name}” must be an array.` });
@@ -35,6 +36,24 @@ function validPosition(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
+function optionalId(value, label) {
+  if (value == null) return null;
+  return requireId(value, label);
+}
+
+function requireIso(value, label) {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw new ValidationError('Backup is invalid.', { import: `${label} has an invalid timestamp.` });
+  }
+  return new Date(value).toISOString();
+}
+
+function requireSnapshot(value, label) {
+  const name = cleanName(value);
+  if (!name) throw new ValidationError('Backup is invalid.', { import: `${label} is required.` });
+  return name;
+}
+
 function normalizePositions(items, parentKey) {
   const groups = new Map();
   for (const item of items) {
@@ -50,12 +69,14 @@ function normalizePositions(items, parentKey) {
 
 export function validateBackup(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ValidationError('Backup is invalid.', { import: 'The file must contain a JSON object.' });
-  if (!SUPPORTED_SCHEMA_VERSIONS.includes(input.schemaVersion)) throw new ValidationError('Backup is not supported.', { import: `Expected schema version 1, 2, or ${EXPORT_SCHEMA_VERSION}.` });
+  if (!SUPPORTED_SCHEMA_VERSIONS.includes(input.schemaVersion)) throw new ValidationError('Backup is not supported.', { import: `Expected schema version 1, 2, 3, or ${EXPORT_SCHEMA_VERSION}.` });
 
   const rawExercises = requireArray(input.exercises, 'exercises');
   const rawRoutines = requireArray(input.routines, 'routines');
   const rawBlocks = requireArray(input.blocks, 'blocks');
   const rawOccurrences = requireArray(input.occurrences, 'occurrences');
+  const rawScheduleEntries = input.schemaVersion >= 4 ? requireArray(input.scheduleEntries, 'scheduleEntries') : [];
+  const rawRoutineRuns = input.schemaVersion >= 4 ? requireArray(input.routineRuns, 'routineRuns') : [];
 
   const exercises = rawExercises.map((item, index) => prepareExercise(item, requireId(item?.id, `Exercise ${index + 1}`)));
   const exerciseMap = new Map(exercises.map((item) => [item.id, item]));
@@ -98,6 +119,44 @@ export function validateBackup(input) {
       position: item.position
     };
   });
+  const scheduleEntries = rawScheduleEntries.map((item, index) => {
+    const number = index + 1;
+    const id = requireId(item?.id, `Schedule entry ${number}`);
+    if (!isDateKey(item?.dateKey)) throw new ValidationError('Backup is invalid.', { import: `Schedule entry ${number} has an invalid date.` });
+    return {
+      id,
+      dateKey: item.dateKey,
+      routineId: optionalId(item.routineId, `Schedule entry ${number} routine`),
+      routineNameSnapshot: requireSnapshot(item.routineNameSnapshot, `Schedule entry ${number} routine name`),
+      routineTypeSnapshot: normalizeType(requireSnapshot(item.routineTypeSnapshot, `Schedule entry ${number} routine type`)),
+      createdAt: requireIso(item.createdAt, `Schedule entry ${number}`),
+      updatedAt: requireIso(item.updatedAt, `Schedule entry ${number}`)
+    };
+  });
+  const routineRuns = rawRoutineRuns.map((item, index) => {
+    const number = index + 1;
+    const id = requireId(item?.id, `Run record ${number}`);
+    const sessionId = requireId(item?.sessionId, `Run record ${number} session`);
+    if (!isDateKey(item?.dateKey)) throw new ValidationError('Backup is invalid.', { import: `Run record ${number} has an invalid date.` });
+    const completionReason = item.completionReason ?? 'finished';
+    const completionPercent = item.completionPercent ?? 100;
+    if (!['finished', 'ended-early', 'manual'].includes(completionReason)) throw new ValidationError('Backup is invalid.', { import: `Run record ${number} has an invalid completion reason.` });
+    if (!Number.isInteger(completionPercent) || completionPercent < 0 || completionPercent > 100) throw new ValidationError('Backup is invalid.', { import: `Run record ${number} has an invalid completion percentage.` });
+    return {
+      id,
+      sessionId,
+      dateKey: item.dateKey,
+      routineId: optionalId(item.routineId, `Run record ${number} routine`),
+      routineNameSnapshot: requireSnapshot(item.routineNameSnapshot, `Run record ${number} routine name`),
+      routineTypeSnapshot: normalizeType(requireSnapshot(item.routineTypeSnapshot, `Run record ${number} routine type`)),
+      scheduleEntryId: optionalId(item.scheduleEntryId, `Run record ${number} schedule entry`),
+      startedAt: requireIso(item.startedAt, `Run record ${number} start`),
+      completedAt: requireIso(item.completedAt, `Run record ${number} completion`),
+      recordedAt: requireIso(item.recordedAt ?? item.completedAt, `Run record ${number} recording`),
+      completionReason,
+      completionPercent
+    };
+  });
 
   assertUnique(exercises.map((item) => item.id), 'Exercise ids');
   assertUnique(exercises.map((item) => item.normalizedName), 'Exercise names');
@@ -110,6 +169,9 @@ export function validateBackup(input) {
   assertUnique(occurrences.map((item) => `${item.blockId}\0${item.position}`), 'Item positions within each block');
   normalizePositions(blocks, 'routineId');
   normalizePositions(occurrences, 'blockId');
+  assertUnique(scheduleEntries.map((item) => item.id), 'Schedule entry ids');
+  assertUnique(routineRuns.map((item) => item.id), 'Run record ids');
+  assertUnique(routineRuns.map((item) => item.sessionId), 'Run record session ids');
 
   const routineIds = new Set(routines.map((item) => item.id));
   const blockMap = new Map(blocks.map((item) => [item.id, item]));
@@ -119,11 +181,19 @@ export function validateBackup(input) {
     const exercise = occurrence.kind === 'exercise' ? exerciseMap.get(occurrence.exerciseId) : true;
     if (!block || !exercise) throw new ValidationError('Backup is invalid.', { import: 'An item references a missing block or exercise.' });
   }
+  const scheduleIds = new Set(scheduleEntries.map((item) => item.id));
+  for (const entry of scheduleEntries) {
+    if (entry.routineId && !routineIds.has(entry.routineId)) throw new ValidationError('Backup is invalid.', { import: 'A schedule entry references a missing routine.' });
+  }
+  for (const run of routineRuns) {
+    if (run.routineId && !routineIds.has(run.routineId)) throw new ValidationError('Backup is invalid.', { import: 'A run record references a missing routine.' });
+    if (run.scheduleEntryId && !scheduleIds.has(run.scheduleEntryId)) throw new ValidationError('Backup is invalid.', { import: 'A run record references a missing schedule entry.' });
+  }
 
-  return { schemaVersion: EXPORT_SCHEMA_VERSION, exportedAt: typeof input.exportedAt === 'string' ? input.exportedAt : null, exercises, routines, blocks, occurrences };
+  return { schemaVersion: EXPORT_SCHEMA_VERSION, exportedAt: typeof input.exportedAt === 'string' ? input.exportedAt : null, exercises, routines, blocks, occurrences, scheduleEntries, routineRuns };
 }
 
-export function createBackup({ exercises, routines, blocks, occurrences }, exportedAt = new Date().toISOString()) {
+export function createBackup({ exercises, routines, blocks, occurrences, scheduleEntries = [], routineRuns = [] }, exportedAt = new Date().toISOString()) {
   const exerciseMap = new Map(exercises.map((exercise) => [exercise.id, exercise]));
   return {
     schemaVersion: EXPORT_SCHEMA_VERSION,
@@ -144,7 +214,9 @@ export function createBackup({ exercises, routines, blocks, occurrences }, expor
             extraCues: String(item.extraCues ?? ''),
             position: item.position
           })
-      .sort((a, b) => a.blockId.localeCompare(b.blockId) || a.position - b.position)
+      .sort((a, b) => a.blockId.localeCompare(b.blockId) || a.position - b.position),
+    scheduleEntries: [...scheduleEntries].sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.createdAt.localeCompare(b.createdAt)),
+    routineRuns: [...routineRuns].sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.startedAt.localeCompare(b.startedAt))
   };
 }
 

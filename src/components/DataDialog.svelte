@@ -96,7 +96,7 @@
     busy = true; error = '';
     try {
       if (importMode === 'restore') {
-        if (!confirm('Replace every local exercise and routine with this backup? Settings and the active session are not imported.')) return;
+        if (!confirm('Replace all local exercises, routines, schedule entries, and run history with this backup? Settings and the active session are not imported.')) return;
         const counts = await restoreBackup(repositories.database, backup, $sessionStore.value);
         stores.notify(`Restored ${counts.routines} routines and ${counts.exercises} exercises.`);
       } else {
@@ -115,8 +115,8 @@
     <header class="spread"><div><p class="eyebrow">Local data</p><h2 id="data-dialog-title">{mode === 'export' ? 'Export backup' : 'Import data'}</h2></div><button class="icon ghost" on:click={close} aria-label="Close">×</button></header>
 
     {#if mode === 'export'}
-      <p class="explanation">Download a JSON backup containing exercises, routines, blocks, exercise placements, and notes. Device settings and active sessions are excluded.</p>
-      {#if backup}<div class="counts"><span><strong>{backup.exercises.length}</strong> exercises</span><span><strong>{backup.routines.length}</strong> routines</span><span><strong>{backup.blocks.length}</strong> blocks</span><span><strong>{backup.occurrences.length}</strong> block items</span></div>{:else if !error}<p>Preparing backup…</p>{/if}
+      <p class="explanation">Download a JSON backup containing exercises, routines, schedule entries, run history, blocks, exercise placements, and notes. Device settings and active sessions are excluded.</p>
+      {#if backup}<div class="counts"><span><strong>{backup.exercises.length}</strong> exercises</span><span><strong>{backup.routines.length}</strong> routines</span><span><strong>{backup.scheduleEntries.length}</strong> scheduled</span><span><strong>{backup.routineRuns.length}</strong> completed runs</span><span><strong>{backup.blocks.length}</strong> blocks</span><span><strong>{backup.occurrences.length}</strong> block items</span></div>{:else if !error}<p>Preparing backup…</p>{/if}
       {#if error}<p class="form-error" role="alert">{error}</p>{/if}
       <footer class="actions"><button class="ghost" on:click={close}>Cancel</button><button class="primary" disabled={!backup} on:click={() => downloadBackupFile(backup)}>Download backup</button></footer>
     {:else}
@@ -130,8 +130,8 @@
         <label class="file-picker">Backup JSON file<input type="file" accept="application/json,.json" on:change={chooseFile} /></label>
         {#if fileName}<p class="selected-file">Selected: {fileName}</p>{/if}
         {#if backup}
-          <div class="valid-file"><strong>Valid FitProf backup</strong><span>{backup.exercises.length} exercises · {backup.routines.length} routines · {backup.blocks.length} blocks · {backup.occurrences.length} block items</span></div>
-          <fieldset><legend>Import method</legend><label class="radio"><input type="radio" bind:group={importMode} value="restore" /><span><strong>Full restore</strong><small>Replace every exercise and routine. Blocked while a session is active.</small></span></label><label class="radio"><input type="radio" bind:group={importMode} value="exercises" /><span><strong>Exercises only</strong><small>Merge the backup exercise library into this device.</small></span></label></fieldset>
+          <div class="valid-file"><strong>Valid FitProf backup</strong><span>{backup.exercises.length} exercises · {backup.routines.length} routines · {backup.scheduleEntries.length} scheduled · {backup.routineRuns.length} runs · {backup.blocks.length} blocks · {backup.occurrences.length} block items</span></div>
+          <fieldset><legend>Import method</legend><label class="radio"><input type="radio" bind:group={importMode} value="restore" /><span><strong>Full restore</strong><small>Replace exercises, routines, schedule, and run history. Blocked while a session is active.</small></span></label><label class="radio"><input type="radio" bind:group={importMode} value="exercises" /><span><strong>Exercises only</strong><small>Merge the backup exercise library into this device.</small></span></label></fieldset>
           {#if importMode === 'exercises'}<label>Name conflicts<select bind:value={conflictStrategy}><option value="skip">Keep local exercise (skip incoming)</option><option value="overwrite">Overwrite local exercise (preserve local id)</option></select></label>{/if}
         {/if}
       {:else}

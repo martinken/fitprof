@@ -44,6 +44,16 @@ export class FitProfDatabase extends Dexie {
       });
       if (updated.length) await transaction.table('occurrences').bulkPut(updated);
     });
+    this.version(4).stores({
+      exercises: '&id,&normalizedName,type',
+      routines: '&id,&normalizedName,routineType',
+      blocks: '&id,routineId,&[routineId+normalizedName],&[routineId+position]',
+      occurrences: '&id,blockId,exerciseId,kind,&[blockId+position]',
+      scheduleEntries: '&id,dateKey,routineId,[dateKey+routineId],createdAt',
+      routineRuns: '&id,&sessionId,dateKey,routineId,scheduleEntryId,startedAt,completedAt',
+      settings: '&key',
+      sessions: '&key'
+    });
   }
 }
 

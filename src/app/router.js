@@ -1,6 +1,10 @@
 import { readable } from 'svelte/store';
+import { isDateKey, isMonthKey } from '../domain/calendar.js';
 
 const patterns = [
+  { name: 'schedule-day', pattern: /^\/schedule\/(\d{4}-\d{2}-\d{2})\/?$/, keys: ['dateKey'] },
+  { name: 'schedule-month', pattern: /^\/schedule\/(\d{4}-\d{2})\/?$/, keys: ['monthKey'] },
+  { name: 'schedule', pattern: /^\/schedule\/?$/ },
   { name: 'routine-list', pattern: /^\/routines\/?$/ },
   { name: 'routine-print', pattern: /^\/routines\/([^/]+)\/print\/(summary|detailed)\/?$/, keys: ['routineId', 'mode'] },
   { name: 'routine-editor', pattern: /^\/routines\/([^/]+)\/?$/, keys: ['routineId'] },
@@ -16,6 +20,8 @@ export function matchRoute(pathname) {
     const match = pathname.match(route.pattern);
     if (!match) continue;
     const params = Object.fromEntries((route.keys ?? []).map((key, index) => [key, decodeURIComponent(match[index + 1])]));
+    if (route.name === 'schedule-month' && !isMonthKey(params.monthKey)) return { name: 'not-found', params: {}, pathname };
+    if (route.name === 'schedule-day' && !isDateKey(params.dateKey)) return { name: 'not-found', params: {}, pathname };
     return { name: route.name, params, pathname };
   }
   return { name: 'not-found', params: {}, pathname };

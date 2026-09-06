@@ -2,9 +2,10 @@
   import { getContext, onMount } from 'svelte';
   import { APP_CONTEXT } from '../app/context.js';
   import AppShell from '../components/AppShell.svelte';
-  import { catchUpSession, continueNoteSession, elapsedAt, navigateSession, pauseSession, phaseDurationMs, remainingSeconds, resumeSession, routineProgress, routineTotalSeconds } from '../domain/playback.js';
+  import { catchUpSession, continueNoteSession, elapsedAt, navigateSession, pauseSession, phaseDurationMs, remainingSeconds, restartSession, resumeSession, routineProgress, routineTotalSeconds } from '../domain/playback.js';
   import { formatDuration } from '../domain/duration.js';
   import { createWakeLock } from '../services/wake-lock.js';
+  import { assessSessionEnd } from '../services/session-service.js';
   import { formatBlockTypeTransition, formatTypeLabel } from '../domain/types.js';
 
   const { router, stores } = getContext(APP_CONTEXT);
@@ -13,6 +14,7 @@
   let session = $sessionStore.value;
   let now = Date.now();
   let timer;
+  let completionError = '';
 
   $: item = session?.items[session.overallIndex] ?? null;
   $: nextItem = session?.items[session.overallIndex + 1] ?? null;
@@ -62,7 +64,20 @@
 
   async function persist() {
     if (!session) return;
-    await stores.session.save(session);
+    if (session.phase === 'complete' && session.mode === 'routine') {
+      const completionReachedAt = session.completionReachedAt ?? new Date(now).toISOString();
+      session = { ...session, completionReachedAt };
+      try {
+        const result = await stores.session.complete(session, completionReachedAt);
+        session = result.session;
+        completionError = '';
+      } catch (error) {
+        completionError = error.message || 'Run history could not be saved.';
+        stores.notify('Routine completed, but run history could not be saved. Try again.', 'error');
+      }
+    } else {
+      await stores.session.save(session);
+    }
   }
 
   async function toggle() {
@@ -84,7 +99,7 @@
 
   async function next() {
     if (!session || session.phase === 'complete') return;
-    session = navigateSession(session, 1); now = Date.now();
+    now = Date.now(); session = navigateSession(session, 1, now);
     if (!session.running) wakeLock.release();
     await persist();
   }
@@ -97,13 +112,32 @@
   }
 
   async function end() {
-    if (session?.phase !== 'complete' && !confirm('End this session?')) return;
+    const assessment = assessSessionEnd(session, Date.now());
+    if (session?.phase !== 'complete') {
+      const trackingMessage = session?.mode !== 'routine'
+        ? 'This preview will not be added to run history.'
+        : assessment.shouldRecord
+          ? `You reached ${assessment.percentage}% of the routine, so this will count as a completed run.`
+          : `You reached ${assessment.percentage}% of the routine. Runs count after 80%, so this will not be added to run history.`;
+      if (!confirm(`End this session? ${trackingMessage}`)) return;
+    }
+    if (assessment.shouldRecord && !session.completionRecordedAt) {
+      session = assessment.completedSession;
+      now = Date.now();
+      await persist();
+      if (!session.completionRecordedAt) return;
+    }
     await wakeLock.release(); await stores.session.clear(); router.navigate('/routines');
   }
 
   async function restart() {
     if (!session?.items.length) return;
-    session = { ...session, overallIndex: 0, phase: session.items[0].kind === 'note' ? 'note' : 'active', running: false, phaseElapsedMs: 0, phaseStartedAt: null };
+    session = restartSession(session, Date.now());
+    await persist();
+  }
+
+  async function retryCompletion() {
+    now = Date.now();
     await persist();
   }
 </script>
@@ -115,7 +149,11 @@
     <section class="complete-view">
       <div class="complete-orbit"><span>✓</span></div>
       <p class="eyebrow">End of Routine</p><h1>{session.routine.name}</h1><p>You completed {exerciseCount} {exerciseCount === 1 ? 'exercise' : 'exercises'}.</p>
-      <div class="row"><button on:click={restart}>Review from start</button><button class="primary" on:click={end}>Done</button></div>
+      {#if session.mode === 'routine' && session.runRecordId && !session.completionRecordedAt}
+        <p class:error-text={Boolean(completionError)} class="save-status">{completionError || 'Saving run history…'}</p>
+        {#if completionError}<button on:click={retryCompletion}>Retry saving run</button>{/if}
+      {/if}
+      <div class="row"><button disabled={session.mode === 'routine' && session.runRecordId && !session.completionRecordedAt} on:click={restart}>Review from start</button><button class="primary" disabled={session.mode === 'routine' && session.runRecordId && !session.completionRecordedAt} on:click={end}>Done</button></div>
     </section>
   {:else}
     <section class:resting={session.phase === 'rest'} class:noting={session.phase === 'note'} class="playback">
@@ -171,6 +209,7 @@
   :global(.app-frame.full-bleed .content) { height: 100dvh; }
   .no-session, .complete-view { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 2rem; text-align: center; }
   .no-session p, .complete-view p { margin: 0; color: var(--muted); }
+  .complete-view .save-status.error-text { color: var(--danger); }
   .complete-view .eyebrow { font-size: 1.4rem; }
   .orb { width: 72px; height: 72px; display: grid; place-items: center; border: 2px solid var(--accent); border-radius: 24px; color: var(--accent); font-size: 2rem; font-weight: 900; }
   .complete-orbit { width: 150px; height: 150px; display: grid; place-items: center; border: 2px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 20px color-mix(in srgb, var(--accent) 8%, transparent); }

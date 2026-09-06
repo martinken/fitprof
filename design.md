@@ -193,6 +193,23 @@ reload can restore the session. The checkpoint is excluded from exports and is
 cleared when the session is explicitly ended or the completed session is
 dismissed.
 
+### Schedule entry and routine run
+
+A schedule entry records that one routine is planned for one local calendar
+day. Multiple entries for the same routine and day are allowed. It contains an
+immutable ID, a `YYYY-MM-DD` local date key, an optional routine reference, and
+routine name/type snapshots so it remains readable if the routine is deleted.
+
+A routine run is written once when a non-preview playback session reaches
+Complete, or when the user explicitly ends it after reaching at least 80% of
+its calculated routine progress. It contains an immutable ID, unique playback-session ID, the local
+date on which playback started, start/completion timestamps, optional routine
+and schedule-entry references, routine name/type snapshots, and whether it was
+finished or ended early with its achieved percentage. Preview sessions and
+routines ended below 80% do not create run history. Removing a schedule entry keeps
+and unlinks completed run history; deleting a routine nulls calendar references
+rather than erasing schedule or run records.
+
 ## Duration rules
 
 Block and routine durations are computed from their current exercises and are
@@ -250,10 +267,28 @@ playback design should not prevent adding them later.
 
 ### App navigation
 
-Persistent top-level navigation provides access to Routines, Exercise Library,
-and Settings. An active or paused session remains resumable while navigating.
+Persistent top-level navigation provides access to Routines, Schedule,
+Exercise Library, and Settings. An active or paused session remains resumable
+while navigating.
 Browser Back and Forward must mirror in-app navigation without losing edits or
 session state.
+
+### Schedule
+
+The Schedule view shows a Monday-first six-week month grid with Previous,
+Today, and Next controls. Each day summarizes planned routines and completed
+runs. Selecting a day opens a keyboard- and touch-accessible detail view where
+the user can add duplicate or different routine occurrences, mark a routine as
+having been run on that date to enter older history, remove a planned
+occurrence, open/start an available routine, and separately delete an erroneous
+run-history record. Manually recorded runs are labeled as such and are not
+linked to a playback session or schedule entry.
+
+Routine types use a fixed color palette: Pilates is pink, Strength blue, Yoga
+violet, and HIIT orange. Normalized custom routine types map deterministically
+to the remaining fixed palette. The routine type name is always shown, and
+scheduled/run state uses text, borders, and checkmarks so color is never the
+only indicator.
 
 Editors autosave valid changes to IndexedDB. Invalid fields remain visible with
 an inline error and are not committed. Destructive actions require
@@ -361,7 +396,8 @@ Cancel restores the values that were active when the dialog opened.
 ## Import and export
 
 All files use UTF-8 JSON with a documented, versioned schema. An export includes
-`schemaVersion`, `exportedAt`, exercises, routines, blocks, and occurrences. It
+`schemaVersion`, `exportedAt`, exercises, routines, blocks, occurrences,
+schedule entries, and routine runs. It
 does not include settings or a playback session. Export filenames use
 `fitprof-backup-YYYY-MM-DD.json`.
 
@@ -370,9 +406,10 @@ does not include settings or a playback session. Export filenames use
 A full-data import is a restore operation:
 
 1. Read and validate the entire file without changing the database.
-2. Show counts of valid exercises, routines, blocks, and occurrences, plus all
-   validation errors.
-3. Warn that continuing will replace all existing exercise and routine data.
+2. Show counts of valid exercises, routines, blocks, occurrences, schedule
+   entries, and routine runs, plus all validation errors.
+3. Warn that continuing will replace all existing exercise, routine, schedule,
+   and run-history data.
 4. On confirmation, replace the data in one Dexie transaction.
 5. If any operation fails, roll back the entire import and keep the existing
    database unchanged.

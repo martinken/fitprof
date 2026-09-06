@@ -31,8 +31,30 @@ try {
   let blocked = false;
   try { await repos.exercises.remove(exercise.id); } catch { blocked = true; }
   assert(blocked, 'Referenced exercise deletion should be blocked.');
+  const scheduleEntry = await repos.schedule.add('2026-08-30', routine.id, new Date('2026-08-01T12:00:00.000Z'));
+  const completedSession = {
+    key: 'active', id: 'harness-session', mode: 'routine', phase: 'complete', runRecordId: 'harness-run',
+    scheduleEntryId: scheduleEntry.id, dateKey: '2026-08-30', startedAt: '2026-08-30T13:00:00.000Z',
+    routine: { id: routine.id, name: routine.name, routineType: routine.routineType }, items: [], completionReason: 'ended-early', completionPercent: 84
+  };
+  await repos.schedule.recordCompletion(completedSession, new Date('2026-08-30T14:00:00.000Z'));
+  await repos.schedule.recordCompletion(completedSession, new Date('2026-08-30T14:01:00.000Z'));
+  assert((await db.routineRuns.count()) === 1, 'Completing one session repeatedly should create one run record.');
+  assert((await db.routineRuns.get('harness-run')).completionPercent === 84, 'Early completion percentage should be retained.');
+  assert((await repos.schedule.getDay('2026-08-30')).entries.length === 1, 'Scheduled routines should be queryable by day.');
+  await repos.routines.save({ ...routine, name: 'Renamed harness routine' });
+  assert((await repos.schedule.get(scheduleEntry.id)).routineNameSnapshot === 'Renamed harness routine', 'Routine rename should refresh schedule snapshots.');
+  await repos.schedule.remove(scheduleEntry.id);
+  assert((await db.routineRuns.get('harness-run')).scheduleEntryId === null, 'Removing a schedule entry should keep and unlink its run history.');
+  const manualRun = await repos.schedule.addRun('2026-08-29', routine.id, new Date('2026-08-31T12:00:00.000Z'));
+  assert(manualRun.completionReason === 'manual' && manualRun.dateKey === '2026-08-29', 'A routine should be manually recordable on a selected date.');
+  assert((await repos.schedule.getDay('2026-08-29')).runs.length === 1, 'A manually recorded run should appear in that day history.');
   await repos.routines.remove(routine.id);
   assert((await db.blocks.count()) === 0 && (await db.occurrences.count()) === 0, 'Routine delete should cascade.');
+  assert((await db.routineRuns.get('harness-run')).routineId === null, 'Routine delete should preserve run history with a nullable reference.');
+  assert((await db.routineRuns.get(manualRun.id)).routineId === null, 'Routine delete should preserve manually recorded history.');
+  await repos.schedule.removeRun('harness-run');
+  await repos.schedule.removeRun(manualRun.id);
   await repos.exercises.remove(exercise.id);
   assert((await db.exercises.count()) === 0, 'Unreferenced exercise should delete.');
 
@@ -83,6 +105,7 @@ try {
   const migrated = await upgraded.occurrences.get('legacy-occurrence');
   assert(migrated.kind === 'exercise', 'Version 2 migration should classify legacy occurrences as exercises.');
   assert(migrated.activeSeconds === 20 && migrated.restSeconds === 5, 'Version 3 migration should initialize occurrence timing.');
+  assert((await upgraded.scheduleEntries.count()) === 0 && (await upgraded.routineRuns.count()) === 0, 'Version 4 migration should add empty calendar tables.');
   upgraded.close();
   await Dexie.delete(migrationName);
 
@@ -98,7 +121,7 @@ try {
   await repos.routines.remove(loadRoutine.id);
   await repos.exercises.remove(loadExercise.id);
   result.className = 'pass';
-  result.textContent = 'PASS — real IndexedDB schema, CRUD, position repair, graph assembly, reference blocking, cascades, rollback, and sample migration completed.';
+  result.textContent = 'PASS — real IndexedDB schema, schedule/run history, CRUD, position repair, graph assembly, reference blocking, cascades, rollback, and sample migration completed.';
   document.title = 'PASS — FitProf IndexedDB harness';
 } catch (error) {
   result.className = 'fail';

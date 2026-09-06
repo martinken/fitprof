@@ -16,6 +16,7 @@
   import RoutineEditorView from './views/RoutineEditorView.svelte';
   import RoutinePrintView from './views/RoutinePrintView.svelte';
   import PlaybackView from './views/PlaybackView.svelte';
+  import ScheduleView from './views/ScheduleView.svelte';
   import { createPwaService } from './services/pwa-service.js';
 
   const repositories = createRepositories(db);
@@ -91,7 +92,13 @@
   <main class="fatal"><section class="panel"><p class="eyebrow">Storage unavailable</p><h1>FitProf could not open its database.</h1><p>{fatalError.message}</p><button on:click={() => location.reload()}>Try again</button></section></main>
 {:else}
   {#key $router.pathname}
-    {#if $router.name === 'routine-list'}
+    {#if $router.name === 'schedule'}
+      <ScheduleView />
+    {:else if $router.name === 'schedule-month'}
+      <ScheduleView monthKey={$router.params.monthKey} />
+    {:else if $router.name === 'schedule-day'}
+      <ScheduleView monthKey={$router.params.dateKey.slice(0, 7)} dateKey={$router.params.dateKey} />
+    {:else if $router.name === 'routine-list'}
       <RoutineListView />
     {:else if $router.name === 'routine-editor'}
       <RoutineEditorView routineId={$router.params.routineId} />

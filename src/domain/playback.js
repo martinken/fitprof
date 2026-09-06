@@ -1,3 +1,6 @@
+import { createId } from './names.js';
+import { dateKeyFromDate } from './calendar.js';
+
 export const PLAYBACK_PHASES = ['active', 'rest', 'note', 'complete'];
 
 function isNote(item) {
@@ -12,10 +15,18 @@ function hasLaterExercise(items, index) {
   return items.slice(index + 1).some((item) => !isNote(item));
 }
 
-export function createSession({ routine, items, startIndex = 0, running = true, now = Date.now() }) {
+export function createSession({ routine, items, startIndex = 0, running = true, now = Date.now(), mode = 'routine', scheduleEntryId = null, idFactory = createId }) {
   const safeIndex = Math.max(0, Math.min(startIndex, Math.max(0, items.length - 1)));
+  const startedAt = new Date(now);
+  const tracked = mode === 'routine';
   const session = {
     key: 'active',
+    id: idFactory(),
+    mode: tracked ? 'routine' : 'preview',
+    startedAt: startedAt.toISOString(),
+    dateKey: dateKeyFromDate(startedAt),
+    runRecordId: tracked ? idFactory() : null,
+    scheduleEntryId: tracked ? scheduleEntryId : null,
     routine: { id: routine.id, name: routine.name, routineType: routine.routineType },
     items: structuredClone(items),
     overallIndex: safeIndex,
@@ -86,6 +97,26 @@ export function pauseSession(input, now = Date.now()) {
 export function resumeSession(input, now = Date.now()) {
   if (input.running || input.phase === 'complete' || input.phase === 'note') return input;
   return catchUpSession({ ...input, running: true, phaseStartedAt: now }, now);
+}
+
+export function restartSession(input, now = Date.now(), idFactory = createId) {
+  if (!input?.items?.length) return input;
+  const startedAt = new Date(now);
+  const firstPhase = phaseForItem(input.items[0]);
+  const tracked = input.mode === 'routine';
+  const { completionReachedAt, completionRecordedAt, ...rest } = input;
+  return {
+    ...rest,
+    id: idFactory(),
+    startedAt: startedAt.toISOString(),
+    dateKey: dateKeyFromDate(startedAt),
+    runRecordId: tracked ? idFactory() : null,
+    overallIndex: 0,
+    phase: firstPhase,
+    running: false,
+    phaseElapsedMs: 0,
+    phaseStartedAt: null
+  };
 }
 
 export function toggleSession(input, now = Date.now()) {
