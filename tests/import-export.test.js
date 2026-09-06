@@ -86,6 +86,19 @@ test('full validation rejects missing references and duplicate names while repai
   assert.deepEqual(repaired.blocks.map((block) => block.position), [0, 1, 2, 3, 4]);
 });
 
+test('backup validation reports independent record errors together', () => {
+  const invalid = createBackup(source);
+  invalid.exercises[0] = { ...invalid.exercises[0], name: '', activeSeconds: -1 };
+  invalid.routines[0] = { ...invalid.routines[0], name: '', routineType: '' };
+
+  assert.throws(() => validateBackup(invalid), (error) => {
+    assert.equal(error.errors.issues.length, 2);
+    assert.match(error.errors.import, /Exercise 1:/);
+    assert.match(error.errors.import, /Routine 1:/);
+    return true;
+  });
+});
+
 test('exercise conflict strategies skip or overwrite while preserving local ids', () => {
   const local = [{ ...source.exercises[0], id: 'local', name: 'Squat', normalizedName: 'squat' }];
   const incoming = validateBackup(createBackup(source)).exercises;

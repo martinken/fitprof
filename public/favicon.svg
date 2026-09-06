@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="15" fill="#101315"/>
-  <path d="M17 17h32v9H27v8h18v9H27v15H17z" fill="#caff63"/>
+  <path d="M13 17h25v7H20v7h14v7H20v16h-7z" fill="#caff63"/>
+  <text x="39" y="43" fill="#caff63" font-family="Arial, sans-serif" font-size="17" font-weight="900">p</text>
 </svg>

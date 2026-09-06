@@ -57,7 +57,7 @@
   {:else}
     <article class="print-page">
       <header class="document-header">
-        <div class="document-brand"><span>F</span><strong>FitProf</strong></div>
+        <div class="document-brand"><span aria-hidden="true">F<span class="brand-letter">p</span></span><strong>FitProf</strong></div>
         <p class="document-kind">{documentModel.mode === 'detailed' ? 'Detailed coaching plan' : 'Summary outline'}</p>
         <h1>{documentModel.routine.name}</h1>
         <div class="routine-meta">
@@ -122,7 +122,8 @@
   .print-page { width: min(215.9mm, calc(100vw - 2rem)); min-height: 279.4mm; margin: 1.25rem auto 3rem; background: #fff; padding: 15mm 16mm 13mm; box-shadow: 0 10px 35px rgb(24 34 28 / 16%); color: #17201b; }
   .document-header { border-bottom: 2px solid #1f3328; padding-bottom: 8mm; }
   .document-brand { display: flex; align-items: center; gap: 7px; color: #294a37; font-size: 10pt; letter-spacing: .02em; }
-  .document-brand span { width: 25px; height: 25px; display: grid; place-items: center; border: 1.5px solid #3d704f; border-radius: 7px; font-weight: 900; }
+  .document-brand > span { width: 25px; height: 25px; display: flex; align-items: center; justify-content: center; gap: .02em; border: 1.5px solid #3d704f; border-radius: 7px; font-weight: 900; line-height: 1; }
+  .document-brand .brand-letter { font-size: .55em; line-height: 1; margin-left: -.04em; }
   .document-kind { margin: 8mm 0 1.5mm; color: #66736b; font-size: 8.5pt; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
   .document-header h1 { margin: 0; color: #17201b; font-size: 27pt; line-height: 1.05; letter-spacing: -.035em; }
   .routine-meta { display: flex; flex-wrap: wrap; gap: 4mm 7mm; margin-top: 4mm; color: #566159; font-size: 9pt; }

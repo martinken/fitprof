@@ -61,6 +61,19 @@ test('whole-routine progress is time-based and omits the final rest', () => {
   assert.equal(routineProgress(session, 6000), 0.125);
 });
 
+test('background catch-up records the actual completion boundary', () => {
+  const session = createSession({
+    routine,
+    items: [{ activeSeconds: 10, restSeconds: 0 }],
+    now: 1_000,
+    idFactory: () => 'id'
+  });
+  const completed = catchUpSession(session, 31_000);
+
+  assert.equal(completed.phase, 'complete');
+  assert.equal(completed.completionReachedAt, new Date(11_000).toISOString());
+});
+
 test('automatic playback stops at a note without carrying background time past it', () => {
   const items = [
     { kind: 'exercise', activeSeconds: 2, restSeconds: 1 },

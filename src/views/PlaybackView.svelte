@@ -46,7 +46,7 @@
       window.removeEventListener('keydown', onKey);
       if (session?.running) {
         session = pauseSession(session, Date.now());
-        stores.session.save(session).catch(() => {});
+        stores.session.save(session).catch((error) => stores.notify(`Session checkpoint could not be saved: ${error.message}`, 'error'));
       }
       wakeLock.release();
     };
@@ -59,7 +59,7 @@
     const after = `${caught.overallIndex}:${caught.phase}:${caught.running}`;
     session = caught;
     if (!session.running) wakeLock.release();
-    if (forcePersist || before !== after) await persist();
+    if (forcePersist || before !== after) await persistWithNotice();
   }
 
   async function persist() {
@@ -80,6 +80,16 @@
     }
   }
 
+  async function persistWithNotice() {
+    try {
+      await persist();
+      return true;
+    } catch (error) {
+      stores.notify(`Session checkpoint could not be saved: ${error.message}`, 'error');
+      return false;
+    }
+  }
+
   async function toggle() {
     if (!session || session.phase === 'complete') return;
     now = Date.now();
@@ -87,26 +97,26 @@
       ? continueNoteSession(session, now)
       : session.running ? pauseSession(session, now) : resumeSession(session, now);
     if (session.running) wakeLock.acquire(); else wakeLock.release();
-    await persist();
+    await persistWithNotice();
   }
 
   async function previous() {
     if (!session || session.overallIndex === 0) return;
     session = navigateSession(session, -1); now = Date.now();
     if (session.running) wakeLock.acquire(); else wakeLock.release();
-    await persist();
+    await persistWithNotice();
   }
 
   async function next() {
     if (!session || session.phase === 'complete') return;
     now = Date.now(); session = navigateSession(session, 1, now);
     if (!session.running) wakeLock.release();
-    await persist();
+    await persistWithNotice();
   }
 
   async function back() {
     if (session?.running) session = pauseSession(session, Date.now());
-    if (session) await persist();
+    if (session && !(await persistWithNotice())) return;
     wakeLock.release();
     router.navigate(session?.routine.id ? `/routines/${encodeURIComponent(session.routine.id)}` : '/routines');
   }
@@ -127,13 +137,17 @@
       await persist();
       if (!session.completionRecordedAt) return;
     }
-    await wakeLock.release(); await stores.session.clear(); router.navigate('/routines');
+    await wakeLock.release();
+    try {
+      await stores.session.clear();
+      router.navigate('/routines');
+    } catch (error) { stores.notify(`Session could not be ended: ${error.message}`, 'error'); }
   }
 
   async function restart() {
     if (!session?.items.length) return;
     session = restartSession(session, Date.now());
-    await persist();
+    await persistWithNotice();
   }
 
   async function retryCompletion() {

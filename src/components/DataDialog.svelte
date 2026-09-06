@@ -210,7 +210,7 @@
   .radio input { width: 20px; min-height: 20px; }
   .radio span { display: grid; gap: .2rem; color: var(--text); }
   .radio small { color: var(--muted); font-weight: 500; line-height: 1.4; }
-  .form-error { color: var(--danger); }
+  .form-error { color: var(--danger); white-space: pre-line; }
   .actions { display: flex; justify-content: flex-end; gap: .7rem; border-top: 1px solid var(--line); padding-top: 1rem; }
 
   @media (max-width: 600px) {

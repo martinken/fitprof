@@ -17,13 +17,13 @@ function New-FitProfIcon([int]$size, [string]$name, [bool]$maskable = $false) {
   $graphics.FillEllipse([System.Drawing.SolidBrush]::new($panel), $margin, $margin, $size - 2 * $margin, $size - 2 * $margin)
   $pen = [System.Drawing.Pen]::new($accent, [Math]::Max(2, $size * .035))
   $graphics.DrawEllipse($pen, $margin, $margin, $size - 2 * $margin, $size - 2 * $margin)
-  $font = [System.Drawing.Font]::new('Arial', $size * .48, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-  $format = [System.Drawing.StringFormat]::new()
-  $format.Alignment = [System.Drawing.StringAlignment]::Center
-  $format.LineAlignment = [System.Drawing.StringAlignment]::Center
-  $graphics.DrawString('F', $font, [System.Drawing.SolidBrush]::new($accent), [System.Drawing.RectangleF]::new(0, -$size * .015, $size, $size), $format)
+  $font = [System.Drawing.Font]::new('Arial', $size * .42, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $smallFont = [System.Drawing.Font]::new('Arial', $size * .22, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $brush = [System.Drawing.SolidBrush]::new($accent)
+  $graphics.DrawString('F', $font, $brush, [float]($size * .23), [float]($size * .18))
+  $graphics.DrawString('p', $smallFont, $brush, [float]($size * .53), [float]($size * .37))
   $bitmap.Save((Join-Path $output $name), [System.Drawing.Imaging.ImageFormat]::Png)
-  $format.Dispose(); $font.Dispose(); $pen.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
+  $brush.Dispose(); $smallFont.Dispose(); $font.Dispose(); $pen.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
 }
 
 New-FitProfIcon 192 'icon-192.png'

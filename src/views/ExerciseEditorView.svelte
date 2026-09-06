@@ -18,8 +18,10 @@
   let typeOptions = [];
   let autosaveReady = false;
   let autosaveTimer;
+  let autosavePromise = null;
   let lastSavedSnapshot = '';
   let autosaveStatus = '';
+  const removeNavigationGuard = router.beforeNavigate(() => flushAutosave());
 
   onMount(async () => {
     try {
@@ -38,24 +40,62 @@
 
   $: autosaveSnapshot = JSON.stringify(form);
   $: if (exerciseId && autosaveReady && autosaveSnapshot !== lastSavedSnapshot) queueAutosave(autosaveSnapshot);
-  onDestroy(() => clearTimeout(autosaveTimer));
+  onDestroy(() => {
+    removeNavigationGuard();
+    if (exerciseId && autosaveReady && autosaveSnapshot !== lastSavedSnapshot) void flushAutosave();
+  });
+
+  async function persistAutosave(draft, snapshot) {
+    const draftErrors = validateExercise(draft);
+    if (Object.keys(draftErrors).length) {
+      errors = draftErrors;
+      autosaveStatus = 'Fix validation errors to save';
+      return false;
+    }
+    try {
+      await repositories.exercises.save(draft);
+      lastSavedSnapshot = snapshot;
+      errors = {};
+      autosaveStatus = 'Changes saved';
+      return true;
+    } catch (error) {
+      errors = error.errors ?? { form: error.message };
+      autosaveStatus = 'Unable to save';
+      return false;
+    }
+  }
 
   function queueAutosave(snapshot) {
     clearTimeout(autosaveTimer);
     autosaveStatus = 'Unsaved changes';
     const draft = { ...form, id: exerciseId };
     autosaveTimer = setTimeout(async () => {
-      const draftErrors = validateExercise(draft);
-      if (Object.keys(draftErrors).length) { autosaveStatus = 'Fix validation errors to save'; return; }
-      try {
-        await repositories.exercises.save(draft);
-        lastSavedSnapshot = snapshot;
-        autosaveStatus = 'Changes saved';
-      } catch (error) {
-        errors = error.errors ?? { form: error.message };
-        autosaveStatus = 'Unable to save';
-      }
+      autosavePromise = persistAutosave(draft, snapshot);
+      await autosavePromise;
+      autosavePromise = null;
     }, 700);
+  }
+
+  async function flushAutosave() {
+    clearTimeout(autosaveTimer);
+    if (autosavePromise) await autosavePromise;
+    const snapshot = JSON.stringify(form);
+    if (!exerciseId || !autosaveReady || snapshot === lastSavedSnapshot) return true;
+    autosavePromise = persistAutosave({ ...form, id: exerciseId }, snapshot);
+    const saved = await autosavePromise;
+    autosavePromise = null;
+    return saved;
+  }
+
+  function discardAutosave() {
+    autosaveReady = false;
+    clearTimeout(autosaveTimer);
+  }
+
+  async function leaveEditor({ discard = false } = {}) {
+    if (discard) discardAutosave();
+    else if (!(await flushAutosave())) return;
+    router.navigate('/exercises');
   }
 
   async function save() {
@@ -63,6 +103,8 @@
     if (Object.keys(errors).length) return;
     saving = true;
     try {
+      clearTimeout(autosaveTimer);
+      if (autosavePromise) await autosavePromise;
       const saved = await repositories.exercises.save({ ...form, ...(exerciseId ? { id: exerciseId } : {}) });
       lastSavedSnapshot = JSON.stringify(form);
       stores.notify(exerciseId ? 'Exercise saved.' : 'Exercise created.');
@@ -73,6 +115,7 @@
   }
 
   async function copyExercise() {
+    if (!(await flushAutosave())) return;
     const name = prompt('Name for the copied exercise:', `${form.name} copy`);
     if (name === null) return;
     copying = true; errors = {};
@@ -89,11 +132,16 @@
   async function remove() {
     if (references.length) { errors = { references: `This exercise is used by: ${references.map((routine) => routine.name).join(', ')}.` }; return; }
     if (!confirm(`Delete “${form.name}”? This cannot be undone.`)) return;
+    discardAutosave();
     try {
+      if (autosavePromise) await autosavePromise;
       await repositories.exercises.remove(exerciseId);
       stores.notify('Exercise deleted.');
       router.navigate('/exercises');
-    } catch (error) { errors = error.errors ?? { form: error.message }; }
+    } catch (error) {
+      errors = error.errors ?? { form: error.message };
+      autosaveReady = true;
+    }
   }
 </script>
 
@@ -105,7 +153,7 @@
       <div class="state"><h1>Exercise not found</h1><button on:click={() => router.navigate('/exercises')}>Back to library</button></div>
     {:else}
       <header class="editor-head">
-        <button class="ghost" on:click={() => router.navigate('/exercises')}>← Library</button>
+        <button class="ghost" on:click={() => leaveEditor()}>← Library</button>
         <div><p class="eyebrow">{exerciseId ? 'Exercise details' : 'Create once, reuse anywhere'}</p><h1>{form.name || 'Untitled exercise'}</h1></div>
         {#if exerciseId}<div class="editor-head-actions"><button class="ghost" on:click={copyExercise} disabled={copying}>{copying ? 'Copying…' : 'Copy exercise'}</button><button class="danger ghost" on:click={remove}>Delete</button></div>{/if}
       </header>
@@ -141,7 +189,7 @@
           {#if errors.form}<p class="field-error wide">{errors.form}</p>{/if}
         </section>
 
-        <footer class="editor-actions">{#if exerciseId}<span class="autosave" role="status">{autosaveStatus}</span>{/if}<button type="button" class="ghost" on:click={() => router.navigate('/exercises')}>Cancel</button><button class="primary" disabled={saving}>{saving ? 'Saving…' : 'Save exercise'}</button></footer>
+        <footer class="editor-actions">{#if exerciseId}<span class="autosave" role="status">{autosaveStatus}</span>{/if}<button type="button" class="ghost" on:click={() => leaveEditor({ discard: true })}>Cancel</button><button class="primary" disabled={saving}>{saving ? 'Saving…' : 'Save exercise'}</button></footer>
       </form>
     {/if}
   </section>

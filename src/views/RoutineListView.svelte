@@ -80,8 +80,10 @@
       try { await stores.session.complete(assessment.completedSession, Date.now()); }
       catch (error) { stores.notify(`Run history could not be saved: ${error.message}`, 'error'); return; }
     }
-    await stores.session.clear();
-    stores.notify('Session ended.');
+    try {
+      await stores.session.clear();
+      stores.notify('Session ended.');
+    } catch (error) { stores.notify(`Session could not be ended: ${error.message}`, 'error'); }
   }
 
   $: normalizedQuery = query.trim().toLocaleLowerCase('en-US');

@@ -56,16 +56,26 @@
 
   async function remove(entry) {
     if (!confirm(`Remove “${entry.name}” from ${formatDay(dateKey)}? Completed run history will be kept.`)) return;
-    await repositories.schedule.remove(entry.id);
-    stores.notify('Scheduled routine removed.');
-    await onChanged();
+    busy = true;
+    try {
+      await repositories.schedule.remove(entry.id);
+      stores.notify('Scheduled routine removed.');
+      try { await onChanged(); }
+      catch (error) { stores.notify(`Routine was removed, but the schedule could not refresh: ${error.message}`, 'error'); }
+    } catch (error) { stores.notify(`Scheduled routine could not be removed: ${error.message}`, 'error'); }
+    finally { busy = false; }
   }
 
   async function removeRun(run) {
     if (!confirm(`Delete the run record for “${run.name}”?`)) return;
-    await repositories.schedule.removeRun(run.id);
-    stores.notify('Run record deleted.');
-    await onChanged();
+    busy = true;
+    try {
+      await repositories.schedule.removeRun(run.id);
+      stores.notify('Run record deleted.');
+      try { await onChanged(); }
+      catch (error) { stores.notify(`Run record was deleted, but the schedule could not refresh: ${error.message}`, 'error'); }
+    } catch (error) { stores.notify(`Run record could not be deleted: ${error.message}`, 'error'); }
+    finally { busy = false; }
   }
 
   async function start(entry) {
@@ -119,7 +129,7 @@
           <article class="record" style={typeStyle(entry.type)}>
             <span class="swatch" aria-hidden="true"></span>
             <div><strong>{entry.name}</strong><small>{formatTypeLabel(entry.type)} · {entryStatus(entry)}</small>{#if !entry.available}<em>Routine deleted</em>{/if}</div>
-            <div class="record-actions">{#if entry.available}<button on:click={() => router.navigate(`/routines/${encodeURIComponent(entry.routineId)}`)}>Open</button><button class="primary" on:click={() => start(entry)}>Start</button>{/if}<button class="danger" on:click={() => remove(entry)}>Remove</button></div>
+            <div class="record-actions">{#if entry.available}<button disabled={busy} on:click={() => router.navigate(`/routines/${encodeURIComponent(entry.routineId)}`)}>Open</button><button class="primary" disabled={busy} on:click={() => start(entry)}>Start</button>{/if}<button class="danger" disabled={busy} on:click={() => remove(entry)}>Remove</button></div>
           </article>
         {:else}<p class="empty-line">No routines are planned for this day.</p>{/each}
       </div>
@@ -132,7 +142,7 @@
           <article class="record" style={typeStyle(run.type)}>
             <span class="swatch" aria-hidden="true"></span>
             <div><strong>✓ {run.name}</strong><small>{formatTypeLabel(run.type)} · {run.completionReason === 'manual' ? 'Manually recorded' : new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(run.startedAt))}{run.completionReason === 'ended-early' ? ` · Ended at ${run.completionPercent}%` : ''}</small>{#if run.scheduleEntryId}<em>Started from schedule</em>{/if}</div>
-            <div class="record-actions">{#if run.available}<button on:click={() => router.navigate(`/routines/${encodeURIComponent(run.routineId)}`)}>Open</button>{/if}<button class="danger" on:click={() => removeRun(run)}>Delete record</button></div>
+            <div class="record-actions">{#if run.available}<button disabled={busy} on:click={() => router.navigate(`/routines/${encodeURIComponent(run.routineId)}`)}>Open</button>{/if}<button class="danger" disabled={busy} on:click={() => removeRun(run)}>Delete record</button></div>
           </article>
         {:else}<p class="empty-line">No completed routines were recorded on this day.</p>{/each}
       </div>

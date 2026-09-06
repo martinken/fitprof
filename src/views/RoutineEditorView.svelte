@@ -27,6 +27,16 @@
   let changeExerciseDialog;
   let addBlockDraft = { name: '', type: '' };
   let blockDraft = null;
+  let routineAutosaveReady = false;
+  let routineAutosaveTimer;
+  let routineAutosavePromise = null;
+  let lastRoutineSnapshot = '';
+  let routineAutosaveStatus = '';
+  let blockAutosaveReady = false;
+  let blockAutosaveTimer;
+  let blockAutosavePromise = null;
+  let lastBlockSnapshot = '';
+  let blockAutosaveStatus = '';
   let addExerciseId = '';
   let addExerciseQuery = '';
   let replacementExerciseId = '';
@@ -36,24 +46,31 @@
   let occurrenceDraft = null;
   let occurrenceAutosaveReady = false;
   let occurrenceAutosaveTimer;
+  let occurrenceAutosavePromise = null;
   let lastOccurrenceSnapshot = '';
   let occurrenceAutosaveStatus = '';
   let typeOptions = [];
   let routineTypeOptions = [];
   let noteTextarea;
   let printDialogOpen = false;
+  const removeNavigationGuard = router.beforeNavigate(() => flushEditorAutosaves());
 
   onMount(load);
   async function load(preserveSelection = true) {
     try {
       const [nextGraph, exercises, availableTypes, availableRoutineTypes] = await Promise.all([repositories.routines.graph(routineId), repositories.exercises.list(), repositories.types.list(), repositories.routineTypes.list()]);
+      routineAutosaveReady = false;
+      clearTimeout(routineAutosaveTimer);
       graph = nextGraph; library = exercises; typeOptions = availableTypes; routineTypeOptions = availableRoutineTypes;
       if (!graph) { status = 'not-found'; return; }
+      lastRoutineSnapshot = JSON.stringify(graph.routine);
+      routineAutosaveStatus = '';
       if (!preserveSelection || !graph.blocks.some((item) => item.id === selectedBlockId)) selectedBlockId = graph.blocks[0]?.id ?? null;
       if (selectedOccurrenceId && !graph.occurrences.some((item) => item.id === selectedOccurrenceId)) selectedOccurrenceId = null;
       if (!preserveSelection || blockDraft?.id !== selectedBlockId) syncBlockDraft();
       syncOccurrenceDraft();
       status = 'ready';
+      setTimeout(() => { routineAutosaveReady = Boolean(graph); }, 0);
     } catch (error) { stores.notify(error.message, 'error'); status = 'error'; }
   }
 
@@ -78,38 +95,180 @@
   }
 
   function syncBlockDraft() {
+    clearTimeout(blockAutosaveTimer);
+    blockAutosaveReady = false;
     const block = graph?.blocks.find((item) => item.id === selectedBlockId);
     blockDraft = block ? { ...block } : null;
+    lastBlockSnapshot = blockDraft ? JSON.stringify(blockDraft) : '';
+    blockAutosaveStatus = '';
+    setTimeout(() => { blockAutosaveReady = Boolean(blockDraft); }, 0);
   }
 
+  $: routineSnapshot = graph?.routine ? JSON.stringify(graph.routine) : '';
+  $: if (routineAutosaveReady && graph?.routine && routineSnapshot !== lastRoutineSnapshot) queueRoutineAutosave(routineSnapshot);
+  $: blockSnapshot = blockDraft ? JSON.stringify(blockDraft) : '';
+  $: if (blockAutosaveReady && blockDraft && blockSnapshot !== lastBlockSnapshot) queueBlockAutosave(blockSnapshot);
   $: occurrenceSnapshot = occurrenceDraft ? JSON.stringify(occurrenceDraft) : '';
   $: if (occurrenceAutosaveReady && occurrenceDraft && occurrenceSnapshot !== lastOccurrenceSnapshot) queueOccurrenceAutosave(occurrenceSnapshot);
-  onDestroy(() => clearTimeout(occurrenceAutosaveTimer));
+  onDestroy(() => {
+    removeNavigationGuard();
+    void flushEditorAutosaves();
+  });
+
+  async function persistRoutineAutosave(draft, snapshot) {
+    try {
+      const saved = await repositories.routines.save(draft);
+      if (graph?.routine.id === saved.id && JSON.stringify(graph.routine) === snapshot) {
+        graph = { ...graph, routine: saved };
+        lastRoutineSnapshot = JSON.stringify(saved);
+      } else {
+        lastRoutineSnapshot = snapshot;
+      }
+      errors = {};
+      routineAutosaveStatus = 'Changes saved';
+      return true;
+    } catch (error) {
+      errors = error.errors ?? { form: error.message };
+      routineAutosaveStatus = 'Unable to save';
+      return false;
+    }
+  }
+
+  function queueRoutineAutosave(snapshot) {
+    clearTimeout(routineAutosaveTimer);
+    routineAutosaveStatus = 'Unsaved changes';
+    const draft = { ...graph.routine };
+    routineAutosaveTimer = setTimeout(async () => {
+      routineAutosavePromise = persistRoutineAutosave(draft, snapshot);
+      await routineAutosavePromise;
+      routineAutosavePromise = null;
+    }, 650);
+  }
+
+  async function flushRoutineAutosave() {
+    clearTimeout(routineAutosaveTimer);
+    if (routineAutosavePromise) await routineAutosavePromise;
+    const snapshot = graph?.routine ? JSON.stringify(graph.routine) : '';
+    if (!routineAutosaveReady || !graph?.routine || snapshot === lastRoutineSnapshot) return true;
+    routineAutosavePromise = persistRoutineAutosave({ ...graph.routine }, snapshot);
+    const saved = await routineAutosavePromise;
+    routineAutosavePromise = null;
+    return saved;
+  }
+
+  async function persistBlockAutosave(draft, snapshot) {
+    try {
+      const saved = await repositories.routines.updateBlock(draft);
+      const currentSnapshot = blockDraft?.id === saved.id ? JSON.stringify(blockDraft) : '';
+      const blocks = graph.blocks.map((item) => item.id === saved.id ? saved : item);
+      const items = graph.items.map((item) => item.blockId === saved.id ? { ...item, blockName: saved.name, blockType: saved.type } : item);
+      graph = { ...graph, blocks, items };
+      if (currentSnapshot === snapshot) {
+        blockDraft = { ...saved };
+        lastBlockSnapshot = JSON.stringify(blockDraft);
+      } else {
+        lastBlockSnapshot = snapshot;
+      }
+      errors = {};
+      blockAutosaveStatus = 'Changes saved';
+      return true;
+    } catch (error) {
+      errors = error.errors ?? { form: error.message };
+      blockAutosaveStatus = 'Unable to save';
+      return false;
+    }
+  }
+
+  function queueBlockAutosave(snapshot) {
+    clearTimeout(blockAutosaveTimer);
+    blockAutosaveStatus = 'Unsaved changes';
+    const draft = { ...blockDraft };
+    blockAutosaveTimer = setTimeout(async () => {
+      blockAutosavePromise = persistBlockAutosave(draft, snapshot);
+      await blockAutosavePromise;
+      blockAutosavePromise = null;
+    }, 650);
+  }
+
+  async function flushBlockAutosave() {
+    clearTimeout(blockAutosaveTimer);
+    if (blockAutosavePromise) await blockAutosavePromise;
+    const snapshot = blockDraft ? JSON.stringify(blockDraft) : '';
+    if (!blockAutosaveReady || !blockDraft || snapshot === lastBlockSnapshot) return true;
+    blockAutosavePromise = persistBlockAutosave({ ...blockDraft }, snapshot);
+    const saved = await blockAutosavePromise;
+    blockAutosavePromise = null;
+    return saved;
+  }
+
+  async function persistOccurrenceAutosave(draft, snapshot) {
+    try {
+      const saved = draft.kind === 'note'
+        ? await repositories.routines.updateNote(draft)
+        : await repositories.routines.updateOccurrence(draft);
+      const occurrences = graph.occurrences.map((item) => item.id === saved.id ? saved : item);
+      const items = graph.items.map((item) => item.occurrenceId !== saved.id
+        ? item
+        : saved.kind === 'note'
+          ? { ...item, noteText: saved.text }
+          : { ...item, activeSeconds: saved.activeSeconds, restSeconds: saved.restSeconds, extraCues: saved.extraCues });
+      graph = { ...graph, occurrences, items };
+      if (occurrenceDraft?.id === saved.id && JSON.stringify(occurrenceDraft) === snapshot) {
+        occurrenceDraft = occurrenceWithTiming(saved);
+        lastOccurrenceSnapshot = JSON.stringify(occurrenceDraft);
+      } else {
+        lastOccurrenceSnapshot = snapshot;
+      }
+      errors = {};
+      occurrenceAutosaveStatus = 'Changes saved';
+      return true;
+    } catch (error) {
+      errors = error.errors ?? { form: error.message };
+      occurrenceAutosaveStatus = 'Unable to save';
+      return false;
+    }
+  }
 
   function queueOccurrenceAutosave(snapshot) {
     clearTimeout(occurrenceAutosaveTimer);
     occurrenceAutosaveStatus = 'Unsaved changes';
     const draft = { ...occurrenceDraft };
     occurrenceAutosaveTimer = setTimeout(async () => {
-      try {
-        const saved = draft.kind === 'note'
-          ? await repositories.routines.updateNote(draft)
-          : await repositories.routines.updateOccurrence(draft);
-        const index = graph.occurrences.findIndex((item) => item.id === saved.id);
-        if (index >= 0) graph.occurrences[index] = saved;
-        if (saved.kind !== 'note') {
-          graph.items = graph.items.map((item) => item.occurrenceId === saved.id
-            ? { ...item, activeSeconds: saved.activeSeconds, restSeconds: saved.restSeconds, extraCues: saved.extraCues }
-            : item);
-          graph = { ...graph, occurrences: [...graph.occurrences], items: [...graph.items] };
-        }
-        lastOccurrenceSnapshot = snapshot;
-        occurrenceAutosaveStatus = 'Changes saved';
-      } catch (error) {
-        errors = error.errors ?? { form: error.message };
-        occurrenceAutosaveStatus = 'Unable to save';
-      }
+      occurrenceAutosavePromise = persistOccurrenceAutosave(draft, snapshot);
+      await occurrenceAutosavePromise;
+      occurrenceAutosavePromise = null;
     }, 650);
+  }
+
+  async function flushOccurrenceAutosave() {
+    clearTimeout(occurrenceAutosaveTimer);
+    if (occurrenceAutosavePromise) await occurrenceAutosavePromise;
+    const snapshot = occurrenceDraft ? JSON.stringify(occurrenceDraft) : '';
+    if (!occurrenceAutosaveReady || !occurrenceDraft || snapshot === lastOccurrenceSnapshot) return true;
+    occurrenceAutosavePromise = persistOccurrenceAutosave({ ...occurrenceDraft }, snapshot);
+    const saved = await occurrenceAutosavePromise;
+    occurrenceAutosavePromise = null;
+    return saved;
+  }
+
+  async function flushEditorAutosaves({ routine = true, block = true, occurrence = true } = {}) {
+    if (routine && !(await flushRoutineAutosave())) return false;
+    if (block && !(await flushBlockAutosave())) return false;
+    if (occurrence && !(await flushOccurrenceAutosave())) return false;
+    return true;
+  }
+
+  function cancelEditorAutosaves() {
+    routineAutosaveReady = false;
+    blockAutosaveReady = false;
+    occurrenceAutosaveReady = false;
+    clearTimeout(routineAutosaveTimer);
+    clearTimeout(blockAutosaveTimer);
+    clearTimeout(occurrenceAutosaveTimer);
+  }
+
+  async function settlePendingAutosaves() {
+    await Promise.all([routineAutosavePromise, blockAutosavePromise, occurrenceAutosavePromise].filter(Boolean));
   }
 
   $: selectedBlock = graph?.blocks.find((item) => item.id === selectedBlockId) ?? null;
@@ -127,25 +286,52 @@
   function blockExerciseCount(blockId) { return graph?.items.filter((item) => item.blockId === blockId && item.kind !== 'note').length ?? 0; }
   function blockNoteCount(blockId) { return graph?.items.filter((item) => item.blockId === blockId && item.kind === 'note').length ?? 0; }
   function exercisePosition(items, index) { return items.slice(0, index + 1).filter((item) => item.kind !== 'note').length; }
+  function errorMessage(error) { return Object.values(error?.errors ?? {})[0] ?? error?.message ?? 'The change could not be saved.'; }
 
-  function selectBlock(id) { errors = {}; selectedBlockId = id; selectedOccurrenceId = null; syncBlockDraft(); syncOccurrenceDraft(); }
-  function selectOccurrence(id) { errors = {}; selectedOccurrenceId = id; selectedBlockId = graph.occurrences.find((item) => item.id === id)?.blockId ?? selectedBlockId; syncBlockDraft(); syncOccurrenceDraft(); }
+  async function selectBlock(id) {
+    if (!(await flushEditorAutosaves({ routine: false }))) return;
+    errors = {}; selectedBlockId = id; selectedOccurrenceId = null; syncBlockDraft(); syncOccurrenceDraft();
+  }
+  async function selectOccurrence(id) {
+    if (!(await flushEditorAutosaves({ routine: false }))) return;
+    errors = {}; selectedOccurrenceId = id; selectedBlockId = graph.occurrences.find((item) => item.id === id)?.blockId ?? selectedBlockId; syncBlockDraft(); syncOccurrenceDraft();
+  }
+
+  async function leaveRoutine() {
+    if (!(await flushEditorAutosaves())) return;
+    router.navigate('/routines');
+  }
+
+  async function openPrintDialog() {
+    if (await flushEditorAutosaves()) printDialogOpen = true;
+  }
 
   async function saveRoutine() {
     saving = true; errors = {};
-    try { graph.routine = await repositories.routines.save(graph.routine); stores.notify('Routine saved.'); }
-    catch (error) { errors = error.errors ?? { form: error.message }; }
+    try { if (await flushRoutineAutosave()) stores.notify('Routine saved.'); }
     finally { saving = false; }
   }
 
   async function deleteRoutine() {
-    const scheduledCount = await repositories.schedule.futureReferenceCount(routineId);
-    const scheduleMessage = scheduledCount ? ` ${scheduledCount} current or future schedule ${scheduledCount === 1 ? 'entry' : 'entries'} will remain visible but cannot be started.` : '';
-    if (!confirm(`Delete “${graph.routine.name}” and all of its blocks?${scheduleMessage}`)) return;
-    await repositories.routines.remove(routineId); await stores.session.load(); stores.notify('Routine deleted.'); router.navigate('/routines');
+    try {
+      const scheduledCount = await repositories.schedule.futureReferenceCount(routineId);
+      const scheduleMessage = scheduledCount ? ` ${scheduledCount} current or future schedule ${scheduledCount === 1 ? 'entry' : 'entries'} will remain visible but cannot be started.` : '';
+      if (!confirm(`Delete “${graph.routine.name}” and all of its blocks?${scheduleMessage}`)) return;
+      cancelEditorAutosaves();
+      await settlePendingAutosaves();
+      await repositories.routines.remove(routineId);
+      stores.notify('Routine deleted.');
+      router.navigate('/routines');
+    } catch (error) {
+      routineAutosaveReady = Boolean(graph);
+      blockAutosaveReady = Boolean(blockDraft);
+      occurrenceAutosaveReady = Boolean(occurrenceDraft);
+      stores.notify(`Routine could not be deleted: ${errorMessage(error)}`, 'error');
+    }
   }
 
   async function copyRoutine() {
+    if (!(await flushEditorAutosaves())) return;
     const name = prompt('Name for the copied routine:', `${graph.routine.name} copy`);
     if (name === null) return;
     copying = true; errors = {};
@@ -159,26 +345,45 @@
     } finally { copying = false; }
   }
 
-  function showAddBlock() { errors = {}; addBlockDraft = { name: `Block ${graph.blocks.length + 1}`, type: typeOptions[0] ?? '' }; addBlockDialog.showModal(); }
+  async function showAddBlock() {
+    if (!(await flushEditorAutosaves())) return;
+    errors = {}; addBlockDraft = { name: `Block ${graph.blocks.length + 1}`, type: typeOptions[0] ?? '' }; addBlockDialog.showModal();
+  }
   async function addBlock() {
+    if (!(await flushEditorAutosaves())) return;
     try { const block = await repositories.routines.addBlock(routineId, addBlockDraft); addBlockDialog.close(); selectedBlockId = block.id; selectedOccurrenceId = null; blockDraft = null; await load(); stores.notify('Block added.'); }
     catch (error) { errors = error.errors ?? { form: error.message }; }
   }
 
   async function updateBlock() {
     if (!blockDraft) return;
-    try { blockDraft = await repositories.routines.updateBlock(blockDraft); await load(); stores.notify('Block saved.'); }
-    catch (error) { errors = error.errors ?? { form: error.message }; }
+    if (await flushBlockAutosave()) stores.notify('Block saved.');
   }
 
   async function removeBlock() {
     if (!confirm(`Delete “${selectedBlock.name}” and all of its exercises and notes?`)) return;
-    await repositories.routines.removeBlock(selectedBlock.id); selectedBlockId = null; selectedOccurrenceId = null; await load(false); stores.notify('Block deleted.');
+    try {
+      if (!(await flushEditorAutosaves({ block: false }))) return;
+      blockAutosaveReady = false;
+      clearTimeout(blockAutosaveTimer);
+      if (blockAutosavePromise) await blockAutosavePromise;
+      await repositories.routines.removeBlock(selectedBlock.id);
+      selectedBlockId = null; selectedOccurrenceId = null;
+      await load(false);
+      stores.notify('Block deleted.');
+    } catch (error) {
+      blockAutosaveReady = Boolean(blockDraft);
+      stores.notify(`Block could not be deleted: ${errorMessage(error)}`, 'error');
+    }
   }
 
   async function moveBlock(id, direction) {
+    if (!(await flushEditorAutosaves())) return;
     const next = moveById(graph.blocks, id, direction);
-    await repositories.routines.reorderBlocks(routineId, next.map((item) => item.id)); await load();
+    try {
+      await repositories.routines.reorderBlocks(routineId, next.map((item) => item.id));
+      await load();
+    } catch (error) { stores.notify(`Block could not be moved: ${errorMessage(error)}`, 'error'); }
   }
 
   function firstExerciseId(exercises, blockType, query = '') {
@@ -186,21 +391,24 @@
     return groups.matching[0]?.id ?? groups.other[0]?.id ?? '';
   }
 
-  function showAddExercise() {
-    if (!selectedBlock || !library.length || blockTypeHasUnsavedChanges) return;
+  async function showAddExercise() {
+    if (!(await flushEditorAutosaves())) return;
+    if (!selectedBlock || !library.length) return;
     addExerciseQuery = '';
     addExerciseId = firstExerciseId(library, selectedBlock.type);
     addExerciseDialog.showModal();
   }
 
   async function addOccurrence() {
-    if (!selectedBlock || !addExerciseId || blockTypeHasUnsavedChanges) return;
+    if (!(await flushEditorAutosaves())) return;
+    if (!selectedBlock || !addExerciseId) return;
     try { const occurrence = await repositories.routines.addOccurrence(selectedBlock.id, addExerciseId); addExerciseDialog.close(); selectedOccurrenceId = occurrence.id; await load(); stores.notify('Exercise added to block.'); }
     catch (error) { stores.notify(Object.values(error.errors ?? {})[0] ?? error.message, 'error'); }
   }
 
   async function addNote() {
     if (!selectedBlock) return;
+    if (!(await flushEditorAutosaves())) return;
     try {
       const note = await repositories.routines.addNote(selectedBlock.id);
       selectedOccurrenceId = note.id;
@@ -213,9 +421,7 @@
 
   async function saveOccurrence() {
     try {
-      if (occurrenceDraft.kind === 'note') await repositories.routines.updateNote(occurrenceDraft);
-      else await repositories.routines.updateOccurrence(occurrenceDraft);
-      lastOccurrenceSnapshot = JSON.stringify(occurrenceDraft); occurrenceAutosaveStatus = 'Changes saved'; await load();
+      if (!(await flushOccurrenceAutosave())) return;
       stores.notify(occurrenceDraft.kind === 'note' ? 'Note saved.' : 'Exercise details saved.');
     }
     catch (error) { errors = error.errors ?? { form: error.message }; }
@@ -232,9 +438,10 @@
   async function changeExercise() {
     if (!occurrenceDraft || !replacementExerciseId || replacementExerciseId === occurrenceDraft.exerciseId) return;
     changingExercise = true;
-    occurrenceAutosaveReady = false;
-    clearTimeout(occurrenceAutosaveTimer);
     try {
+      if (!(await flushEditorAutosaves())) return;
+      occurrenceAutosaveReady = false;
+      clearTimeout(occurrenceAutosaveTimer);
       const saved = await repositories.routines.updateOccurrence({ ...occurrenceDraft, exerciseId: replacementExerciseId });
       occurrenceDraft = { ...saved };
       lastOccurrenceSnapshot = JSON.stringify(occurrenceDraft);
@@ -252,22 +459,37 @@
   async function removeOccurrence() {
     if (selectedOccurrence?.kind === 'note' && occurrenceDraft?.text && !confirm('Delete this note?')) return;
     const wasNote = selectedOccurrence?.kind === 'note';
+    if (!(await flushEditorAutosaves({ occurrence: false }))) return;
     occurrenceAutosaveReady = false;
     clearTimeout(occurrenceAutosaveTimer);
-    await repositories.routines.removeOccurrence(selectedOccurrenceId); selectedOccurrenceId = null; await load(); stores.notify(wasNote ? 'Note removed from block.' : 'Exercise removed from block.');
+    try {
+      if (occurrenceAutosavePromise) await occurrenceAutosavePromise;
+      await repositories.routines.removeOccurrence(selectedOccurrenceId);
+      selectedOccurrenceId = null;
+      await load();
+      stores.notify(wasNote ? 'Note removed from block.' : 'Exercise removed from block.');
+    } catch (error) {
+      occurrenceAutosaveReady = true;
+      stores.notify(`${wasNote ? 'Note' : 'Exercise'} could not be removed: ${errorMessage(error)}`, 'error');
+    }
   }
 
   async function moveOccurrence(id, direction) {
+    if (!(await flushEditorAutosaves())) return;
     const blockId = graph.occurrences.find((item) => item.id === id)?.blockId;
     if (!blockId) return;
     const items = ordered(graph.occurrences.filter((item) => item.blockId === blockId));
     const next = moveById(items, id, direction);
-    await repositories.routines.reorderOccurrences(blockId, next.map((item) => item.id)); await load();
+    try {
+      await repositories.routines.reorderOccurrences(blockId, next.map((item) => item.id));
+      await load();
+    } catch (error) { stores.notify(`Item could not be moved: ${errorMessage(error)}`, 'error'); }
   }
 
   async function start(startIndex = 0, running = true, mode = 'routine') {
     try {
       if (sessionIsActive($sessionStore.value) && !confirm(`Replace the active “${$sessionStore.value.routine.name}” session?`)) return;
+      if (!(await flushEditorAutosaves())) return;
       const session = await buildRoutineSession(repositories, routineId, { startIndex, running, mode });
       await stores.session.save(session); router.navigate('/playback');
     } catch (error) { stores.notify(error.message, 'error'); }
@@ -286,12 +508,12 @@
   {:else}
     <section class="routine-editor panel">
       <header class="editor-head">
-        <button class="ghost" on:click={() => router.navigate('/routines')}>← Routines</button>
+        <button class="ghost" on:click={leaveRoutine}>← Routines</button>
         <div class="identity">
           <input class="name-input" aria-label="Routine name" bind:value={graph.routine.name} maxlength="100" />
           <div class="meta"><TypePicker bind:value={graph.routine.routineType} options={routineTypeOptions} label="Routine type" error={errors.routineType} /><span>{graph.blocks.length} blocks</span><span>{exerciseCount} exercises{noteCount ? ` · ${noteCount} notes` : ''}</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
         </div>
-        <div class="routine-actions"><button class="ghost" on:click={() => (printDialogOpen = true)}>Export / Print</button><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
+        <div class="routine-actions"><button class="ghost" on:click={openPrintDialog}>Export / Print</button><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
       </header>
 
       <div class="workspace">
@@ -301,21 +523,25 @@
           {:else}
             {#each graph.blocks as block, blockIndex (block.id)}
               <section class:selected={selectedBlockId === block.id} class="block-section">
-                <div class="block-row" role="button" tabindex="0" on:click={() => selectBlock(block.id)} on:keydown={(event) => event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ') && selectBlock(block.id)}>
-                  <span class="index">{String(blockIndex + 1).padStart(2, '0')}</span>
-                  <span><strong>{block.name}</strong><small>{formatTypeLabel(block.type)} · {blockExerciseCount(block.id)} exercises{blockNoteCount(block.id) ? ` · ${blockNoteCount(block.id)} notes` : ''} · {formatDuration(blockDuration(graph.items, block.id))}</small></span>
+                <div class="block-row">
+                  <button class="row-select" on:click={() => selectBlock(block.id)}>
+                    <span class="index">{String(blockIndex + 1).padStart(2, '0')}</span>
+                    <span><strong>{block.name}</strong><small>{formatTypeLabel(block.type)} · {blockExerciseCount(block.id)} exercises{blockNoteCount(block.id) ? ` · ${blockNoteCount(block.id)} notes` : ''} · {formatDuration(blockDuration(graph.items, block.id))}</small></span>
+                  </button>
                   <span class="reorder"><button class="icon ghost" disabled={blockIndex === 0} aria-label={`Move ${block.name} up`} on:click|stopPropagation={() => moveBlock(block.id, -1)}>↑</button><button class="icon ghost" disabled={blockIndex === graph.blocks.length - 1} aria-label={`Move ${block.name} down`} on:click|stopPropagation={() => moveBlock(block.id, 1)}>↓</button></span>
                 </div>
                 <div class="occurrences">
                   {#each blockItems(block.id) as occurrence, index (occurrence.id)}
                     {@const exercise = graph.exercises.find((item) => item.id === occurrence.exerciseId)}
-                    <div class:selected-exercise={selectedOccurrenceId === occurrence.id} class:note-row={occurrence.kind === 'note'} class="occurrence-row" role="button" tabindex="0" on:click={() => selectOccurrence(occurrence.id)} on:keydown={(event) => event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ') && selectOccurrence(occurrence.id)}>
-                      <span class="drag-number">{occurrence.kind === 'note' ? 'N' : exercisePosition(blockItems(block.id), index)}</span>
-                      {#if occurrence.kind === 'note'}
-                        <span><strong>{occurrence.text || 'Empty note'}</strong><small>Note · Pauses playback</small></span>
-                      {:else}
-                        <span><strong>{exercise?.name ?? 'Missing exercise'}</strong><small>{formatDuration(occurrence.activeSeconds ?? exercise?.activeSeconds)} active · {formatDuration(occurrence.restSeconds ?? exercise?.restSeconds)} rest{occurrence.extraCues ? ' · Extra cue' : ''}</small></span>
-                      {/if}
+                    <div class:selected-exercise={selectedOccurrenceId === occurrence.id} class:note-row={occurrence.kind === 'note'} class="occurrence-row">
+                      <button class="row-select" on:click={() => selectOccurrence(occurrence.id)}>
+                        <span class="drag-number">{occurrence.kind === 'note' ? 'N' : exercisePosition(blockItems(block.id), index)}</span>
+                        {#if occurrence.kind === 'note'}
+                          <span><strong>{occurrence.text || 'Empty note'}</strong><small>Note · Pauses playback</small></span>
+                        {:else}
+                          <span><strong>{exercise?.name ?? 'Missing exercise'}</strong><small>{formatDuration(occurrence.activeSeconds ?? exercise?.activeSeconds)} active · {formatDuration(occurrence.restSeconds ?? exercise?.restSeconds)} rest{occurrence.extraCues ? ' · Extra cue' : ''}</small></span>
+                        {/if}
+                      </button>
                       <span class="reorder"><button class="icon ghost" disabled={index === 0} aria-label={`Move ${occurrence.kind === 'note' ? 'note' : exercise?.name} up`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, -1)}>↑</button><button class="icon ghost" disabled={index === blockItems(block.id).length - 1} aria-label={`Move ${occurrence.kind === 'note' ? 'note' : exercise?.name} down`} on:click|stopPropagation={() => moveOccurrence(occurrence.id, 1)}>↓</button></span>
                     </div>
                   {/each}
@@ -357,7 +583,7 @@
             <div class="inspector-actions"><button on:click={showChangeExercise} disabled={!replacementExercises.length}>Change Exercise</button><button on:click={previewOccurrence}>Preview here</button><button class="primary" on:click={saveOccurrence}>Save details</button></div>
           {:else if selectedBlock && blockDraft}
             <div class="inspector-head"><div><p class="eyebrow">{formatTypeLabel(blockDraft.type)} block</p><h2>{blockDraft.name}</h2></div><button class="danger ghost" on:click={removeBlock}>Delete</button></div>
-            <div class="inspector-body"><label>Block name<input bind:value={blockDraft.name} maxlength="100" /></label><TypePicker bind:value={blockDraft.type} options={typeOptions} label="Block type" error={errors.type} /><p class="hint">Block type controls picker priority only. Exercises of every type can be added.</p>{#if errors.name || errors.form}<p class="form-error">{errors.name ?? errors.form}</p>{/if}</div>
+            <div class="inspector-body"><label>Block name<input bind:value={blockDraft.name} maxlength="100" /><span class="autosave" role="status">{blockAutosaveStatus}</span></label><TypePicker bind:value={blockDraft.type} options={typeOptions} label="Block type" error={errors.type} /><p class="hint">Block type controls picker priority only. Exercises of every type can be added.</p>{#if errors.name || errors.form}<p class="form-error">{errors.name ?? errors.form}</p>{/if}</div>
             <div class="inspector-actions"><button class="primary" on:click={updateBlock}>Save block</button></div>
           {:else}
             <div class="empty"><h2>Select a block, exercise, or note</h2><p>Its editable details will appear here.</p></div>
@@ -365,7 +591,7 @@
         </aside>
       </div>
 
-      <footer class="editor-footer"><button class="ghost" on:click={showAddBlock}>+ Add block</button><span class="save-error">{errors.name ?? errors.form ?? ''}</span><button on:click={saveRoutine} disabled={saving}>{saving ? 'Saving…' : 'Save routine'}</button><button class="primary" on:click={() => start()} disabled={!exerciseCount}>Start routine</button></footer>
+      <footer class="editor-footer"><button class="ghost" on:click={showAddBlock}>+ Add block</button><span class:save-error={Boolean(errors.name || errors.form)} class="save-status" role="status">{errors.name ?? errors.form ?? routineAutosaveStatus}</span><button on:click={saveRoutine} disabled={saving}>{saving ? 'Saving…' : 'Save routine'}</button><button class="primary" on:click={() => start()} disabled={!exerciseCount}>Start routine</button></footer>
     </section>
   {/if}
 </AppShell>
@@ -409,15 +635,18 @@
   .outline { min-height: 0; overflow-y: auto; border-right: 1px solid var(--line); padding: .8rem; }
   .block-section { margin-bottom: .75rem; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: color-mix(in srgb, var(--panel) 82%, var(--bg)); }
   .block-section.selected { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-  .block-row, .occurrence-row { width: 100%; display: grid; align-items: center; gap: .75rem; border: 0; border-radius: 0; text-align: left; }
-  .block-row { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 68px; background: var(--raised); padding: .55rem .75rem; }
-  .block-row > span:nth-child(2), .occurrence-row > span:nth-child(2) { min-width: 0; display: grid; gap: .2rem; }
+  .block-row, .occurrence-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem; }
+  .block-row { min-height: 68px; background: var(--raised); }
+  .row-select { width: 100%; display: grid; align-items: center; gap: .75rem; border: 0; border-radius: 0; background: transparent; text-align: left; }
+  .block-row .row-select { grid-template-columns: auto minmax(0, 1fr); min-height: 68px; padding: .55rem .75rem; }
+  .occurrence-row .row-select { grid-template-columns: 32px minmax(0, 1fr); min-height: 58px; padding: .35rem .45rem; }
+  .row-select > span:nth-child(2) { min-width: 0; display: grid; gap: .2rem; }
   .block-row small, .occurrence-row small { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
   .index { color: var(--accent); font-size: .75rem; font-weight: 900; letter-spacing: .1em; }
   .reorder { display: flex; gap: .15rem; }
   .reorder .icon { width: 38px; min-height: 38px; height: 38px; }
   .occurrences { padding: .35rem; }
-  .occurrence-row { grid-template-columns: 32px minmax(0, 1fr) auto; min-height: 58px; background: transparent; padding: .35rem .45rem; }
+  .occurrence-row { min-height: 58px; background: transparent; }
   .occurrence-row.selected-exercise { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
   .occurrence-row.note-row { background: color-mix(in srgb, var(--extra-cue) 5%, transparent); }
   .occurrence-row.note-row .drag-number { border-color: color-mix(in srgb, var(--extra-cue) 55%, var(--line)); color: var(--extra-cue); font-weight: 900; }
@@ -442,6 +671,7 @@
   .autosave { justify-self: end; color: var(--muted); font-size: .75rem; }
   .inspector-actions { display: flex; justify-content: flex-end; gap: .6rem; border-top: 1px solid var(--line); padding: .8rem 1.2rem; }
   .editor-footer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .7rem; border-top: 1px solid var(--line); padding: .8rem 1.2rem; }
+  .save-status { color: var(--muted); font-size: .8rem; }
   .save-error, .form-error { color: var(--danger); font-size: .8rem; }
   .state, .empty { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: .8rem; padding: 2rem; color: var(--muted); text-align: center; }
   .dialog-actions { display: flex; justify-content: flex-end; gap: .7rem; }

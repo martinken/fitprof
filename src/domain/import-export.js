@@ -36,6 +36,22 @@ function validPosition(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
+function validationIssue(error, label = '') {
+  if (error?.errors?.import) return error.errors.import;
+  const details = Object.values(error?.errors ?? {}).filter(Boolean).join(' ');
+  const message = details || error?.message || 'The record is invalid.';
+  return label ? `${label}: ${message}` : message;
+}
+
+function attempt(issues, label, operation) {
+  try {
+    return operation();
+  } catch (error) {
+    issues.push(validationIssue(error, label));
+    return null;
+  }
+}
+
 function optionalId(value, label) {
   if (value == null) return null;
   return requireId(value, label);
@@ -71,17 +87,18 @@ export function validateBackup(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ValidationError('Backup is invalid.', { import: 'The file must contain a JSON object.' });
   if (!SUPPORTED_SCHEMA_VERSIONS.includes(input.schemaVersion)) throw new ValidationError('Backup is not supported.', { import: `Expected schema version 1, 2, 3, or ${EXPORT_SCHEMA_VERSION}.` });
 
-  const rawExercises = requireArray(input.exercises, 'exercises');
-  const rawRoutines = requireArray(input.routines, 'routines');
-  const rawBlocks = requireArray(input.blocks, 'blocks');
-  const rawOccurrences = requireArray(input.occurrences, 'occurrences');
-  const rawScheduleEntries = input.schemaVersion >= 4 ? requireArray(input.scheduleEntries, 'scheduleEntries') : [];
-  const rawRoutineRuns = input.schemaVersion >= 4 ? requireArray(input.routineRuns, 'routineRuns') : [];
+  const issues = [];
+  const rawExercises = attempt(issues, '', () => requireArray(input.exercises, 'exercises')) ?? [];
+  const rawRoutines = attempt(issues, '', () => requireArray(input.routines, 'routines')) ?? [];
+  const rawBlocks = attempt(issues, '', () => requireArray(input.blocks, 'blocks')) ?? [];
+  const rawOccurrences = attempt(issues, '', () => requireArray(input.occurrences, 'occurrences')) ?? [];
+  const rawScheduleEntries = input.schemaVersion >= 4 ? attempt(issues, '', () => requireArray(input.scheduleEntries, 'scheduleEntries')) ?? [] : [];
+  const rawRoutineRuns = input.schemaVersion >= 4 ? attempt(issues, '', () => requireArray(input.routineRuns, 'routineRuns')) ?? [] : [];
 
-  const exercises = rawExercises.map((item, index) => prepareExercise(item, requireId(item?.id, `Exercise ${index + 1}`)));
+  const exercises = rawExercises.map((item, index) => attempt(issues, `Exercise ${index + 1}`, () => prepareExercise(item, requireId(item?.id, `Exercise ${index + 1}`)))).filter(Boolean);
   const exerciseMap = new Map(exercises.map((item) => [item.id, item]));
-  const routines = rawRoutines.map((item, index) => prepareRoutine(item, requireId(item?.id, `Routine ${index + 1}`)));
-  const blocks = rawBlocks.map((item, index) => {
+  const routines = rawRoutines.map((item, index) => attempt(issues, `Routine ${index + 1}`, () => prepareRoutine(item, requireId(item?.id, `Routine ${index + 1}`)))).filter(Boolean);
+  const blocks = rawBlocks.map((item, index) => attempt(issues, `Block ${index + 1}`, () => {
     const id = requireId(item?.id, `Block ${index + 1}`);
     const routineId = requireId(item?.routineId, `Block ${index + 1} routine`);
     const errors = validateBlock(item);
@@ -89,8 +106,8 @@ export function validateBackup(input) {
     if (Object.keys(errors).length) throw new ValidationError(`Block ${index + 1} is invalid.`, errors);
     const name = cleanName(item.name);
     return { id, routineId, name, normalizedName: normalizeName(name), type: normalizeType(item.type), position: item.position };
-  });
-  const occurrences = rawOccurrences.map((item, index) => {
+  })).filter(Boolean);
+  const occurrences = rawOccurrences.map((item, index) => attempt(issues, `Occurrence ${index + 1}`, () => {
     const id = requireId(item?.id, `Occurrence ${index + 1}`);
     const blockId = requireId(item?.blockId, `Occurrence ${index + 1} block`);
     const kind = input.schemaVersion === 1 ? 'exercise' : item?.kind;
@@ -118,8 +135,8 @@ export function validateBackup(input) {
       extraCues: String(item.extraCues ?? ''),
       position: item.position
     };
-  });
-  const scheduleEntries = rawScheduleEntries.map((item, index) => {
+  })).filter(Boolean);
+  const scheduleEntries = rawScheduleEntries.map((item, index) => attempt(issues, `Schedule entry ${index + 1}`, () => {
     const number = index + 1;
     const id = requireId(item?.id, `Schedule entry ${number}`);
     if (!isDateKey(item?.dateKey)) throw new ValidationError('Backup is invalid.', { import: `Schedule entry ${number} has an invalid date.` });
@@ -132,8 +149,8 @@ export function validateBackup(input) {
       createdAt: requireIso(item.createdAt, `Schedule entry ${number}`),
       updatedAt: requireIso(item.updatedAt, `Schedule entry ${number}`)
     };
-  });
-  const routineRuns = rawRoutineRuns.map((item, index) => {
+  })).filter(Boolean);
+  const routineRuns = rawRoutineRuns.map((item, index) => attempt(issues, `Run record ${index + 1}`, () => {
     const number = index + 1;
     const id = requireId(item?.id, `Run record ${number}`);
     const sessionId = requireId(item?.sessionId, `Run record ${number} session`);
@@ -156,39 +173,42 @@ export function validateBackup(input) {
       completionReason,
       completionPercent
     };
-  });
+  })).filter(Boolean);
 
-  assertUnique(exercises.map((item) => item.id), 'Exercise ids');
-  assertUnique(exercises.map((item) => item.normalizedName), 'Exercise names');
-  assertUnique(routines.map((item) => item.id), 'Routine ids');
-  assertUnique(routines.map((item) => item.normalizedName), 'Routine names');
-  assertUnique(blocks.map((item) => item.id), 'Block ids');
-  assertUnique(blocks.map((item) => `${item.routineId}\0${item.normalizedName}`), 'Block names within each routine');
-  assertUnique(blocks.map((item) => `${item.routineId}\0${item.position}`), 'Block positions within each routine');
-  assertUnique(occurrences.map((item) => item.id), 'Occurrence ids');
-  assertUnique(occurrences.map((item) => `${item.blockId}\0${item.position}`), 'Item positions within each block');
+  attempt(issues, '', () => assertUnique(exercises.map((item) => item.id), 'Exercise ids'));
+  attempt(issues, '', () => assertUnique(exercises.map((item) => item.normalizedName), 'Exercise names'));
+  attempt(issues, '', () => assertUnique(routines.map((item) => item.id), 'Routine ids'));
+  attempt(issues, '', () => assertUnique(routines.map((item) => item.normalizedName), 'Routine names'));
+  attempt(issues, '', () => assertUnique(blocks.map((item) => item.id), 'Block ids'));
+  attempt(issues, '', () => assertUnique(blocks.map((item) => `${item.routineId}\0${item.normalizedName}`), 'Block names within each routine'));
+  attempt(issues, '', () => assertUnique(blocks.map((item) => `${item.routineId}\0${item.position}`), 'Block positions within each routine'));
+  attempt(issues, '', () => assertUnique(occurrences.map((item) => item.id), 'Occurrence ids'));
+  attempt(issues, '', () => assertUnique(occurrences.map((item) => `${item.blockId}\0${item.position}`), 'Item positions within each block'));
   normalizePositions(blocks, 'routineId');
   normalizePositions(occurrences, 'blockId');
-  assertUnique(scheduleEntries.map((item) => item.id), 'Schedule entry ids');
-  assertUnique(routineRuns.map((item) => item.id), 'Run record ids');
-  assertUnique(routineRuns.map((item) => item.sessionId), 'Run record session ids');
+  attempt(issues, '', () => assertUnique(scheduleEntries.map((item) => item.id), 'Schedule entry ids'));
+  attempt(issues, '', () => assertUnique(routineRuns.map((item) => item.id), 'Run record ids'));
+  attempt(issues, '', () => assertUnique(routineRuns.map((item) => item.sessionId), 'Run record session ids'));
 
-  const routineIds = new Set(routines.map((item) => item.id));
-  const blockMap = new Map(blocks.map((item) => [item.id, item]));
-  for (const block of blocks) if (!routineIds.has(block.routineId)) throw new ValidationError('Backup is invalid.', { import: `Block “${block.name}” references a missing routine.` });
+  const declaredExerciseIds = new Set(rawExercises.map((item) => item?.id).filter((id) => typeof id === 'string' && id.trim()));
+  const declaredRoutineIds = new Set(rawRoutines.map((item) => item?.id).filter((id) => typeof id === 'string' && id.trim()));
+  const declaredBlockIds = new Set(rawBlocks.map((item) => item?.id).filter((id) => typeof id === 'string' && id.trim()));
+  const declaredScheduleIds = new Set(rawScheduleEntries.map((item) => item?.id).filter((id) => typeof id === 'string' && id.trim()));
+  for (const block of blocks) if (!declaredRoutineIds.has(block.routineId)) issues.push(`Block “${block.name}” references a missing routine.`);
   for (const occurrence of occurrences) {
-    const block = blockMap.get(occurrence.blockId);
-    const exercise = occurrence.kind === 'exercise' ? exerciseMap.get(occurrence.exerciseId) : true;
-    if (!block || !exercise) throw new ValidationError('Backup is invalid.', { import: 'An item references a missing block or exercise.' });
+    const blockExists = declaredBlockIds.has(occurrence.blockId);
+    const exerciseExists = occurrence.kind === 'exercise' ? declaredExerciseIds.has(occurrence.exerciseId) : true;
+    if (!blockExists || !exerciseExists) issues.push(`Item “${occurrence.id}” references a missing block or exercise.`);
   }
-  const scheduleIds = new Set(scheduleEntries.map((item) => item.id));
   for (const entry of scheduleEntries) {
-    if (entry.routineId && !routineIds.has(entry.routineId)) throw new ValidationError('Backup is invalid.', { import: 'A schedule entry references a missing routine.' });
+    if (entry.routineId && !declaredRoutineIds.has(entry.routineId)) issues.push(`Schedule entry “${entry.id}” references a missing routine.`);
   }
   for (const run of routineRuns) {
-    if (run.routineId && !routineIds.has(run.routineId)) throw new ValidationError('Backup is invalid.', { import: 'A run record references a missing routine.' });
-    if (run.scheduleEntryId && !scheduleIds.has(run.scheduleEntryId)) throw new ValidationError('Backup is invalid.', { import: 'A run record references a missing schedule entry.' });
+    if (run.routineId && !declaredRoutineIds.has(run.routineId)) issues.push(`Run record “${run.id}” references a missing routine.`);
+    if (run.scheduleEntryId && !declaredScheduleIds.has(run.scheduleEntryId)) issues.push('A run record references a missing schedule entry.');
   }
+
+  if (issues.length) throw new ValidationError('Backup is invalid.', { import: issues.join('\n'), issues });
 
   return { schemaVersion: EXPORT_SCHEMA_VERSION, exportedAt: typeof input.exportedAt === 'string' ? input.exportedAt : null, exercises, routines, blocks, occurrences, scheduleEntries, routineRuns };
 }

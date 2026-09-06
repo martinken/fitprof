@@ -16,7 +16,7 @@
   {#if !hideChrome}
     <header class="topbar">
       <a use:router.link class="brand" href="/routines" aria-label="FitProf routines">
-        <span class="brand-mark">F</span><span>FitProf</span>
+        <span class="brand-mark" aria-hidden="true">F<span class="brand-letter">p</span></span><span>FitProf</span>
       </a>
       {#if title}
         <div class="page-heading">
@@ -54,7 +54,8 @@
   .app-frame.full-bleed { padding: 0; gap: 0; }
   .topbar { min-height: 58px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; }
   .brand { justify-self: start; display: flex; align-items: center; gap: .7rem; text-decoration: none; font-size: 1.08rem; font-weight: 900; letter-spacing: -.02em; }
-  .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--accent); border-radius: 11px; color: var(--accent); }
+  .brand-mark { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; gap: .02em; border: 1px solid var(--accent); border-radius: 11px; color: var(--accent); line-height: 1; }
+  .brand-letter { font-size: .55em; line-height: 1; margin-left: -.04em; }
   .page-heading { min-width: 0; display: grid; justify-items: center; gap: .1rem; }
   .page-heading strong { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .page-heading span { color: var(--muted); font-size: .75rem; }

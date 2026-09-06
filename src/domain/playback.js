@@ -83,7 +83,12 @@ export function catchUpSession(input, now = Date.now()) {
     elapsed = duration > 0 ? elapsed - duration : elapsed;
     session = nextBoundary(session);
   }
-  if (session.phase === 'complete') return session;
+  if (session.phase === 'complete') {
+    return {
+      ...session,
+      completionReachedAt: session.completionReachedAt ?? new Date(now - elapsed).toISOString()
+    };
+  }
   if (!session.running) return session;
   return { ...session, phaseElapsedMs: elapsed, phaseStartedAt: now };
 }

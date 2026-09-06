@@ -87,7 +87,7 @@
 </script>
 
 {#if !initialized}
-  <main class="loading-shell" aria-busy="true"><div class="mark">F</div><div><p class="eyebrow">FitProf</p><h1>Preparing your routines…</h1></div></main>
+  <main class="loading-shell" aria-busy="true"><div class="mark" aria-hidden="true">F<span class="mark-letter">p</span></div><div><p class="eyebrow">FitProf</p><h1>Preparing your routines…</h1></div></main>
 {:else if fatalError}
   <main class="fatal"><section class="panel"><p class="eyebrow">Storage unavailable</p><h1>FitProf could not open its database.</h1><p>{fatalError.message}</p><button on:click={() => location.reload()}>Try again</button></section></main>
 {:else}
@@ -131,7 +131,8 @@
 <style>
   .loading-shell, .fatal { min-height: 100dvh; display: grid; place-content: center; padding: 2rem; }
   .loading-shell { grid-template-columns: auto auto; align-items: center; gap: 1.2rem; }
-  .mark { width: 76px; aspect-ratio: 1; display: grid; place-items: center; border: 2px solid var(--accent); border-radius: 24px; color: var(--accent); font-size: 2.6rem; font-weight: 950; }
+  .mark { width: 76px; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; gap: .02em; border: 2px solid var(--accent); border-radius: 24px; color: var(--accent); font-size: 2.6rem; line-height: 1; font-weight: 950; }
+  .mark-letter { font-size: .55em; line-height: 1; margin-left: -.04em; }
   .loading-shell p, .loading-shell h1 { margin: 0; }
   .fatal section { max-width: 40rem; padding: 2rem; }
   .fatal p { color: var(--muted); }
