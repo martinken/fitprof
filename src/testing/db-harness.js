@@ -42,6 +42,13 @@ try {
   assert((await db.routineRuns.count()) === 1, 'Completing one session repeatedly should create one run record.');
   assert((await db.routineRuns.get('harness-run')).completionPercent === 84, 'Early completion percentage should be retained.');
   assert((await repos.schedule.getDay('2026-08-30')).entries.length === 1, 'Scheduled routines should be queryable by day.');
+  const automaticEntry = await repos.schedule.add('2026-08-31', routine.id, new Date('2026-08-02T12:00:00.000Z'));
+  const automaticSession = {
+    ...completedSession, id: 'automatic-session', runRecordId: 'automatic-run', scheduleEntryId: null,
+    dateKey: '2026-08-31', startedAt: '2026-08-31T13:00:00.000Z', completionReason: 'finished', completionPercent: 100
+  };
+  await repos.schedule.recordCompletion(automaticSession, new Date('2026-08-31T14:00:00.000Z'));
+  assert((await db.routineRuns.get('automatic-run')).scheduleEntryId === automaticEntry.id, 'Ad-hoc playback should complete a matching scheduled routine.');
   await repos.routines.save({ ...routine, name: 'Renamed harness routine' });
   assert((await repos.schedule.get(scheduleEntry.id)).routineNameSnapshot === 'Renamed harness routine', 'Routine rename should refresh schedule snapshots.');
   await repos.schedule.remove(scheduleEntry.id);
@@ -53,7 +60,9 @@ try {
   assert((await db.blocks.count()) === 0 && (await db.occurrences.count()) === 0, 'Routine delete should cascade.');
   assert((await db.routineRuns.get('harness-run')).routineId === null, 'Routine delete should preserve run history with a nullable reference.');
   assert((await db.routineRuns.get(manualRun.id)).routineId === null, 'Routine delete should preserve manually recorded history.');
+  assert((await db.routineRuns.get('automatic-run')).routineId === null, 'Routine delete should preserve automatically matched run history.');
   await repos.schedule.removeRun('harness-run');
+  await repos.schedule.removeRun('automatic-run');
   await repos.schedule.removeRun(manualRun.id);
   await repos.exercises.remove(exercise.id);
   assert((await db.exercises.count()) === 0, 'Unreferenced exercise should delete.');

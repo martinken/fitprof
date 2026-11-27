@@ -23,7 +23,12 @@
   const router = createRouter();
   const stores = createAppStores(repositories);
   const sessionStore = stores.session;
-  const pwaService = createPwaService({ registerSW });
+  const pwaService = createPwaService({
+    registerSW,
+    appName: 'FitProf',
+    appVersion: import.meta.env.APP_VERSION,
+    appBuildId: import.meta.env.APP_BUILD_ID
+  });
   let settingsOpen = false;
   let initialized = false;
   let fatalError = null;
@@ -67,13 +72,16 @@
       stores.notify('Finish or end the active session before updating.', 'error');
       return;
     }
-    await pwaService.applyUpdate();
+    const applied = await pwaService.applyUpdate();
+    if (!applied) stores.notify('The update could not be activated. Open update diagnostics for details.', 'error');
   }
   async function checkForUpdates() {
     const result = await pwaService.checkForUpdate({ force: true });
-    if (result === 'current') stores.notify('FitProf is up to date.');
+    if (result === 'ready') stores.notify('A FitProf update is ready to install.');
+    else if (result === 'current') stores.notify('FitProf is up to date.');
     else if (result === 'offline') stores.notify('Connect to the internet to check for updates.', 'error');
-    else if (result === 'error' || result === 'unavailable') stores.notify('Unable to check for updates right now.', 'error');
+    else if (result === 'skipped') stores.notify('FitProf checked recently.');
+    else stores.notify('The update check failed. Open update diagnostics for the reason.', 'error');
   }
   async function installApp() {
     const result = await pwaService.install();

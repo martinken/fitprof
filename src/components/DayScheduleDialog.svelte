@@ -95,9 +95,10 @@
   function entryStatus(entry) {
     if (!entry.linkedRuns.length) return 'Scheduled';
     const otherDates = [...new Set(entry.linkedRuns.filter((run) => run.dateKey !== dateKey).map((run) => run.dateKey))];
-    if (otherDates.length) return `Run on ${otherDates.join(', ')}`;
-    return `Run ${entry.linkedRuns.length === 1 ? 'once' : `${entry.linkedRuns.length} times`}`;
+    if (otherDates.length) return `Ran on ${otherDates.join(', ')}`;
+    return entry.linkedRuns.length === 1 ? 'Ran' : `Ran ${entry.linkedRuns.length} times`;
   }
+
 </script>
 
 <dialog bind:this={dialog} on:close={close} on:cancel|preventDefault={close} aria-labelledby="day-schedule-title">
@@ -128,8 +129,8 @@
         {#each details.entries as entry (entry.id)}
           <article class="record" style={typeStyle(entry.type)}>
             <span class="swatch" aria-hidden="true"></span>
-            <div><strong>{entry.name}</strong><small>{formatTypeLabel(entry.type)} · {entryStatus(entry)}</small>{#if !entry.available}<em>Routine deleted</em>{/if}</div>
-            <div class="record-actions">{#if entry.available}<button disabled={busy} on:click={() => router.navigate(`/routines/${encodeURIComponent(entry.routineId)}`)}>Open</button><button class="primary" disabled={busy} on:click={() => start(entry)}>Start</button>{/if}<button class="danger" disabled={busy} on:click={() => remove(entry)}>Remove</button></div>
+            <div><strong>{entry.linkedRuns.length ? '✓ ' : ''}{entry.name}</strong><small>{formatTypeLabel(entry.type)} · {entryStatus(entry)}</small>{#if !entry.available}<em>Routine deleted</em>{/if}</div>
+            <div class="record-actions">{#if entry.available}<button disabled={busy} on:click={() => router.navigate(`/routines/${encodeURIComponent(entry.routineId)}`)}>Open</button><button class="primary" disabled={busy} on:click={() => start(entry)}>{entry.linkedRuns.length ? 'Run again' : 'Start'}</button>{/if}<button class="danger" disabled={busy} on:click={() => remove(entry)}>Remove</button></div>
           </article>
         {:else}<p class="empty-line">No routines are planned for this day.</p>{/each}
       </div>

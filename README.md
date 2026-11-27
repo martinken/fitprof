@@ -72,6 +72,11 @@ and sessions ended below 80% are not recorded. Schedule entries and completed-
 run history are included in full JSON backups; settings and the active playback
 checkpoint are still excluded.
 
+It does not matter where playback was started. When that routine is scheduled
+for the session's date, FitProf marks the earliest matching scheduled entry as
+**Ran**. If it was scheduled multiple times, successive runs complete those
+entries in order; extra runs remain separate history.
+
 Routine types have consistent schedule colors: Pilates is pink, Strength blue,
 Yoga violet, and HIIT orange. Custom routine types receive a stable color from
 the remaining fixed palette. Labels and status icons remain visible so the

@@ -284,6 +284,11 @@ occurrence, open/start an available routine, and separately delete an erroneous
 run-history record. Manually recorded runs are labeled as such and are not
 linked to a playback session or schedule entry.
 
+Completing a routine from the routine editor or another entry point marks the
+earliest matching, not-yet-run schedule entry for that routine and local date
+as Ran. Duplicate scheduled entries are matched in creation order. A run stays
+independent only when no uncompleted matching entry remains.
+
 Routine types use a fixed color palette: Pilates is pink, Strength blue, Yoga
 violet, and HIIT orange. Normalized custom routine types map deterministically
 to the remaining fixed palette. The routine type name is always shown, and

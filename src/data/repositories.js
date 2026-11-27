@@ -16,6 +16,7 @@ import {
 } from '../domain/validation.js';
 import { collectRoutineTypes, collectTypes, normalizeType } from '../domain/types.js';
 import { dateKeyFromDate, isDateKey, parseDateKey } from '../domain/calendar.js';
+import { selectUncompletedScheduleEntry } from '../services/schedule-service.js';
 
 function duplicateMessage(error, label) {
   if (error?.name === 'ConstraintError') throw duplicateNameError(label);
@@ -388,10 +389,22 @@ export function createRepositories(database) {
           await database.sessions.put(completedSession);
           return { session: completedSession, run: existing };
         }
-        const [currentRoutine, currentScheduleEntry] = await Promise.all([
+        const [currentRoutine, explicitScheduleEntry] = await Promise.all([
           session.routine?.id ? database.routines.get(session.routine.id) : null,
           session.scheduleEntryId ? database.scheduleEntries.get(session.scheduleEntryId) : null
         ]);
+        let currentScheduleEntry = explicitScheduleEntry;
+        if (!session.scheduleEntryId && currentRoutine) {
+          const candidates = await database.scheduleEntries
+            .where('[dateKey+routineId]')
+            .equals([session.dateKey, currentRoutine.id])
+            .toArray();
+          const candidateIds = candidates.map((entry) => entry.id);
+          const linkedRuns = candidateIds.length
+            ? await database.routineRuns.where('scheduleEntryId').anyOf(candidateIds).toArray()
+            : [];
+          currentScheduleEntry = selectUncompletedScheduleEntry(candidates, linkedRuns);
+        }
         const run = {
           id: session.runRecordId,
           sessionId: session.id,

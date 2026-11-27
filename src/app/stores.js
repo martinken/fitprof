@@ -46,6 +46,7 @@ export function createAppStores(repositories) {
   };
 
   const toast = writable(null);
+  const routineTypeFilter = writable('all');
   let toastTimer;
   function notify(message, tone = 'info') {
     clearTimeout(toastTimer);
@@ -53,7 +54,7 @@ export function createAppStores(repositories) {
     toastTimer = setTimeout(() => toast.set(null), 4500);
   }
 
-  return { settings, session, toast, notify };
+  return { settings, session, routineTypeFilter, toast, notify };
 }
 
 export function applySettings(settings) {

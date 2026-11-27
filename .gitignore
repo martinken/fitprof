@@ -1,0 +1,22 @@
+node_modules/
+dist/
+dev-dist/
+.vite/
+.npm-cache/
+certs/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.local
+*.log
+.DS_Store
+
+# Local exports and exercise reference materials.
+/fitprof-backup-*.json
+/Exercise_Breakdown_Manual Pilates.pdf
+/Exercises - Sheet1.tsv
+/missing exercises.tsv
+/pilates manual exercises.tsv

@@ -1,0 +1,14 @@
+{
+  "name": "pwa-update-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/pwa-service.js",
+    "./vite": "./src/vite-plugin.js",
+    "./recovery-worker": "./src/recovery-worker.js"
+  },
+  "peerDependencies": {
+    "svelte": "^4.2.0"
+  }
+}

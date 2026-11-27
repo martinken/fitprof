@@ -4,6 +4,7 @@
   import AppShell from '../components/AppShell.svelte';
   import ExercisePicker from '../components/ExercisePicker.svelte';
   import PrintRoutineDialog from '../components/PrintRoutineDialog.svelte';
+  import RoutineDeleteDialog from '../components/RoutineDeleteDialog.svelte';
   import TypePicker from '../components/TypePicker.svelte';
   import { ROUTINE_TYPE_LABELS } from '../domain/constants.js';
   import { blockDuration, formatDuration, routineDuration } from '../domain/duration.js';
@@ -53,6 +54,11 @@
   let routineTypeOptions = [];
   let noteTextarea;
   let printDialogOpen = false;
+  let routineDeleteDialogOpen = false;
+  let routineDeletePreparing = false;
+  let routineDeleting = false;
+  let routineDeleteError = '';
+  let scheduledRoutineCount = 0;
   const removeNavigationGuard = router.beforeNavigate(() => flushEditorAutosaves());
 
   onMount(load);
@@ -312,21 +318,36 @@
     finally { saving = false; }
   }
 
-  async function deleteRoutine() {
+  async function showDeleteRoutine() {
+    routineDeletePreparing = true;
+    routineDeleteError = '';
     try {
-      const scheduledCount = await repositories.schedule.futureReferenceCount(routineId);
-      const scheduleMessage = scheduledCount ? ` ${scheduledCount} current or future schedule ${scheduledCount === 1 ? 'entry' : 'entries'} will remain visible but cannot be started.` : '';
-      if (!confirm(`Delete “${graph.routine.name}” and all of its blocks?${scheduleMessage}`)) return;
+      scheduledRoutineCount = await repositories.schedule.futureReferenceCount(routineId);
+      routineDeleteDialogOpen = true;
+    } catch (error) {
+      stores.notify(`Routine deletion could not be prepared: ${errorMessage(error)}`, 'error');
+    } finally {
+      routineDeletePreparing = false;
+    }
+  }
+
+  async function deleteRoutine() {
+    routineDeleting = true;
+    routineDeleteError = '';
+    try {
       cancelEditorAutosaves();
       await settlePendingAutosaves();
       await repositories.routines.remove(routineId);
+      routineDeleteDialogOpen = false;
       stores.notify('Routine deleted.');
       router.navigate('/routines');
     } catch (error) {
       routineAutosaveReady = Boolean(graph);
       blockAutosaveReady = Boolean(blockDraft);
       occurrenceAutosaveReady = Boolean(occurrenceDraft);
-      stores.notify(`Routine could not be deleted: ${errorMessage(error)}`, 'error');
+      routineDeleteError = `Routine could not be deleted: ${errorMessage(error)}`;
+    } finally {
+      routineDeleting = false;
     }
   }
 
@@ -513,7 +534,7 @@
           <input class="name-input" aria-label="Routine name" bind:value={graph.routine.name} maxlength="100" />
           <div class="meta"><TypePicker bind:value={graph.routine.routineType} options={routineTypeOptions} label="Routine type" error={errors.routineType} /><span>{graph.blocks.length} blocks</span><span>{exerciseCount} exercises{noteCount ? ` · ${noteCount} notes` : ''}</span><span>{formatDuration(routineDuration(graph.items))}</span></div>
         </div>
-        <div class="routine-actions"><button class="ghost" on:click={openPrintDialog}>Export / Print</button><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={deleteRoutine}>Delete Routine</button></div>
+        <div class="routine-actions"><button class="ghost" on:click={openPrintDialog}>Export / Print</button><button class="ghost" on:click={copyRoutine} disabled={copying}>{copying ? 'Copying…' : 'Copy Routine'}</button><button class="danger ghost" on:click={showDeleteRoutine} disabled={routineDeletePreparing}>{routineDeletePreparing ? 'Checking…' : 'Delete Routine'}</button></div>
       </header>
 
       <div class="workspace">
@@ -617,6 +638,17 @@
 </dialog>
 
 <PrintRoutineDialog bind:open={printDialogOpen} {routineId} />
+<RoutineDeleteDialog
+  bind:open={routineDeleteDialogOpen}
+  routineName={graph?.routine.name ?? ''}
+  blockCount={graph?.blocks.length ?? 0}
+  {exerciseCount}
+  {noteCount}
+  scheduledCount={scheduledRoutineCount}
+  busy={routineDeleting}
+  error={routineDeleteError}
+  on:confirm={deleteRoutine}
+/>
 
 <style>
   .routine-editor { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }

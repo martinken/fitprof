@@ -13,15 +13,24 @@ function routineDetails(record, routineMap) {
   };
 }
 
+export function selectUncompletedScheduleEntry(entries = [], linkedRuns = []) {
+  const completedEntryIds = new Set(linkedRuns.map((run) => run.scheduleEntryId).filter(Boolean));
+  return [...entries]
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id))
+    .find((entry) => !completedEntryIds.has(entry.id)) ?? null;
+}
+
 export function decorateDay({ entries = [], runs = [], linkedRuns = runs }, routines = []) {
   const routineMap = new Map(routines.map((routine) => [routine.id, routine]));
+  const entryIds = new Set(entries.map((entry) => entry.id));
   return {
     entries: entries.map((entry) => ({
       ...entry,
       ...routineDetails(entry, routineMap),
       linkedRuns: linkedRuns.filter((run) => run.scheduleEntryId === entry.id)
     })).sort((left, right) => left.name.localeCompare(right.name) || left.createdAt.localeCompare(right.createdAt)),
-    runs: runs.map((run) => ({ ...run, ...routineDetails(run, routineMap) }))
+    runs: runs.filter((run) => !run.scheduleEntryId || !entryIds.has(run.scheduleEntryId))
+      .map((run) => ({ ...run, ...routineDetails(run, routineMap) }))
       .sort((left, right) => left.startedAt.localeCompare(right.startedAt))
   };
 }

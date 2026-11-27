@@ -11,6 +11,7 @@
 
   const { repositories, router, stores, openSettings } = getContext(APP_CONTEXT);
   const sessionStore = stores.session;
+  const routineTypeFilterStore = stores.routineTypeFilter;
   let status = 'loading';
   let error = null;
   let routines = [];
@@ -18,7 +19,6 @@
   let selectedId = null;
   let selectedGraph = null;
   let query = '';
-  let type = 'all';
   let creating = false;
   let createDialog;
   let newRoutine = { name: '', routineType: 'strength' };
@@ -87,7 +87,7 @@
   }
 
   $: normalizedQuery = query.trim().toLocaleLowerCase('en-US');
-  $: filtered = routines.filter((routine) => (type === 'all' || routine.routineType === type) && (!normalizedQuery || routine.normalizedName.includes(normalizedQuery)));
+  $: filtered = routines.filter((routine) => ($routineTypeFilterStore === 'all' || routine.routineType === $routineTypeFilterStore) && (!normalizedQuery || routine.normalizedName.includes(normalizedQuery)));
   $: if (status === 'ready' && filtered.length && !filtered.some((routine) => routine.id === selectedId)) select(filtered[0].id);
 
   function routineTypeLabel(value) { return ROUTINE_TYPE_LABELS[value] ?? formatTypeLabel(value); }
@@ -111,14 +111,14 @@
 
       <div class="filters">
         <label><span class="sr-only">Search routines</span><input type="search" bind:value={query} placeholder="Search routines…" /></label>
-        <label><span class="sr-only">Routine type</span><select bind:value={type}><option value="all">All types</option>{#each routineTypeOptions as option}<option value={option}>{routineTypeLabel(option)}</option>{/each}</select></label>
+        <label><span class="sr-only">Routine type</span><select bind:value={$routineTypeFilterStore}><option value="all">All types</option>{#each routineTypeOptions as option}<option value={option}>{routineTypeLabel(option)}</option>{/each}</select></label>
       </div>
 
       <div class="cards" aria-live="polite">
         {#if status === 'loading'}<div class="state">Loading routines…</div>
         {:else if status === 'error'}<div class="state error"><p>{error.message}</p><button on:click={load}>Try again</button></div>
         {:else if routines.length === 0}<div class="state"><h2>Your first routine starts here</h2><p>Group reusable exercises into ordered coaching blocks.</p><button class="primary" on:click={showCreate}>Create a routine</button></div>
-        {:else if filtered.length === 0}<div class="state"><p>No routines match those filters.</p><button on:click={() => { query = ''; type = 'all'; }}>Clear filters</button></div>
+        {:else if filtered.length === 0}<div class="state"><p>No routines match those filters.</p><button on:click={() => { query = ''; $routineTypeFilterStore = 'all'; }}>Clear filters</button></div>
         {:else}
           {#each filtered as routine (routine.id)}
             <button class:selected={selectedId === routine.id} class="routine-card" on:click={() => select(routine.id)}>
